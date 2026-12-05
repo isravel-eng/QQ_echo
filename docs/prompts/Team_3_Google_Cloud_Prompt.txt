@@ -1,0 +1,335 @@
+# COPY-READY PROMPT - TEAM 3: GOOGLE CLOUD / DEVOPS (20%)
+
+# PROJECT ECHO - SHARED PROJECT CONTEXT
+
+You are helping build **Project Echo**, an AI-powered Organizational Memory System for the TRIVORA hackathon. Organizational knowledge is scattered across emails, meetings, project documents, technical discussions, reports and internal communication. Echo captures, organizes, preserves and retrieves this knowledge, and proactively discovers potentially overlooked historical information when it becomes relevant to current work.
+
+## Staffing and working mode
+
+**There is exactly one member in this team.** This prompt is for that single member. Do not assume work can be delegated within the team. Prioritize a secure, working deployment for the hackathon demonstration. Clearly distinguish deployed, tested, mocked and pending resources.
+
+## Product and architecture rules
+
+- One central Organizational Memory Engine; do not create a swarm of LLM agents.
+- Ag1/Ag2/Ag3/Ag4 are source connector workflows, not independent AI agents: Gmail/Outlook; Teams/meetings; Drive/OneDrive/SharePoint; project documents/reports/manual uploads.
+- Activepieces Community Edition remains self-hosted on a development machine for the prototype. It submits normalized events to the HTTPS FastAPI ingestion API.
+- Backend owns public APIs, auth, database writes, transactions and ingestion state.
+- AI/ML returns typed outputs; Backend persists them. Frontend calls Backend REST APIs only.
+- Use Google Cloud for deployment. The previous USD 100 Azure credit is Azure-specific and must not be treated as Google Cloud credit or transferable.
+- Echo is read-only organizational intelligence. It may return an evidence-backed recommendation/action proposal, but it must never execute system recovery or production changes. Sentinel's approval boundary and Recovery Executor remain separate.
+- Avoid GPUs, GKE/Kubernetes, Memorystore/Redis, BigQuery, Vertex AI Search, Elasticsearch and other paid services unless a demonstrated requirement justifies them and the single member explicitly approves the cost.
+
+## Proposed Google Cloud technology baseline
+
+| Layer | Agreed starting choice | Notes |
+|---|---|---|
+| Main region | `asia-south1` (Mumbai) | Keep API, worker, Cloud SQL and Cloud Storage co-located where supported. |
+| Frontend | Firebase Hosting | Static React/Vite SPA, global CDN and SSL. |
+| Backend API | Cloud Run service | FastAPI container, request-based billing, min instances 0. |
+| Background processing | Cloud Tasks + Cloud Run worker service | Cloud Tasks dispatches authenticated HTTPS jobs; worker is idempotent. |
+| Database | Cloud SQL for PostgreSQL 17 | Start with a trial or smallest suitable single-zone setup after pricing review. |
+| Vector extension | Cloud SQL-supported pgvector 0.8.5 | Cloud SQL documents pgvector 0.8.5 support for PostgreSQL 13+; verify installed version. Do not assume pgvector 0.8.7. |
+| File storage | Cloud Storage bucket | Private bucket, uniform bucket-level access, signed upload/download URLs generated server-side. |
+| LLM | Vertex AI / Gemini Enterprise Agent Platform `gemini-3.5-flash-lite` | GA model with `asia-south1` regional availability; use `google-genai` SDK. |
+| Secrets | Secret Manager | Use runtime service accounts/ADC; do not use long-lived JSON keys. |
+| Container images | Artifact Registry | Store API and worker images. |
+| Monitoring | Cloud Logging + Cloud Monitoring + Error Reporting | Structured logs, metrics and alerts. |
+| CI/CD | GitHub Actions + Workload Identity Federation | Keyless deployment; avoid service-account JSON keys. |
+| Automation | Activepieces CE, local | Do not host it on GCP for the MVP. |
+| Packaging | Docker, Docker Compose v2+, GitHub Actions | Local reproducible development and cloud deployment. |
+
+Important version/service checks:
+- Cloud SQL currently documents pgvector 0.8.5 support for PostgreSQL 13 and later. Set the database extension version to what the actual Cloud SQL instance exposes; do not pin a version that the managed service does not provide.
+- Use `google-genai` Python SDK version 2.0.0 or later for current Gemini 3.x functionality. Do not use the old `vertexai.generative_models` module; Google has deprecated/removed the old generative modules in favour of `google-genai`.
+- Use model ID `gemini-3.5-flash-lite` and regional location `asia-south1` only after verifying quota and access in the target project. It supports structured output and function calling. Keep model ID/location configurable.
+- The model is suitable for cost-aware extraction and response generation. The AI team should still minimize calls and use deterministic processing/local ML first.
+
+## 1. Ownership and scope
+
+You own:
+- Google Cloud project setup, billing status verification and region selection.
+- Enable required Google Cloud APIs and set project IAM policies.
+- Firebase Hosting setup for React/Vite.
+- Cloud Run API and worker services, revisions, scaling and ingress settings.
+- Cloud SQL for PostgreSQL setup and pgvector availability check.
+- Cloud Storage bucket, IAM and lifecycle rules.
+- Cloud Tasks queue, retry/rate-limit configuration and worker OIDC identity.
+- Vertex AI / Gemini access, model availability and quota verification.
+- Secret Manager, service accounts, least-privilege IAM and secure Cloud SQL connectivity.
+- Artifact Registry and GitHub Actions Workload Identity Federation.
+- Cloud Logging, Cloud Monitoring, Error Reporting and budget alerts.
+- Deployment documentation, resource inventory, cleanup and emergency shutdown runbook.
+
+You do not own backend business logic, AI algorithms or frontend implementation. Backend supplies Dockerfiles, health endpoints, environment variable names and Cloud SQL schema/migrations. AI/ML supplies model ID/SDK requirements and callable code. Frontend supplies the Vite build requirements. Your task is to provision and deploy the agreed components without redesigning their application contracts.
+
+## 2. Billing and budget safety - mandatory
+
+**Do not assume the old USD 100 Azure credit can be used on Google Cloud. It cannot be transferred as an Azure credit.** First inspect the actual Google Cloud billing account, eligible credits, trial status, expiration date and restrictions. Do not create paid resources until the expected cost and maximum lifetime cost are recorded and approved.
+
+Current Google Cloud offers to verify in the user's account:
+- Eligible new Google Cloud customers may receive a USD 300 Free Trial credit for 90 days. This is account eligibility dependent and not guaranteed to an existing customer.
+- Google Cloud's student programme lists Google Skills credits for labs/training. These are not the same as Google Cloud billing dollars.
+- Cloud SQL for PostgreSQL has a separate 30-day free trial instance for eligible projects. Its preset configuration is large (8 vCPU, 64 GB RAM and 100 GB storage), has no SLA and is for evaluation, not production. Do not leave it running or assume it is a sustainable deployment after the trial.
+- Firebase Hosting has a no-cost tier (currently 10 GB storage and up to 360 MB/day data transfer).
+- Cloud Run request-based billing has a monthly free tier (180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests; check applicable regional tier and billing account aggregation).
+- Cloud Tasks includes 1 million billable operations free per month.
+- Cloud Build has 2,500 free build-minutes per billing account/month for the specified default machine type; GitHub Actions may be used instead.
+
+Cloud SQL is the major recurring cost risk: it does not scale to zero with Cloud Run. Storage, backups, network egress and any instance running time can be billed. The shared-core `db-f1-micro` reference price shown in Cloud SQL pricing is USD 0.0105/hour before storage and other charges, but regional pricing must be checked for `asia-south1`. Shared-core types are not covered by the Cloud SQL SLA and may be too small for more than a tiny demo corpus. Do not present this reference as an India-specific quote.
+
+Before provisioning:
+1. Inspect whether this is a new-account Free Trial or existing paid billing account.
+2. Check current credit balance and exact expiry date.
+3. Use the Google Cloud Pricing Calculator with region `asia-south1` for Cloud SQL, storage, network and logging.
+4. Create a small monthly budget with alert thresholds, e.g. USD 5 / 10 / 20 / 30 or suitable percentages of the verified available credit.
+5. Remember that budget alerts notify; they do not automatically stop resources.
+6. Cap Cloud Run max instances, configure min instances 0, restrict Cloud Tasks retries/concurrency, and add backend Gemini token/request limits.
+7. Provide a manual shutdown and cleanup runbook. Stop/delete paid resources after the demo; export required data first.
+
+Do not use the Cloud SQL 30-day large trial just because it is free. Use it only if the member has eligibility, the demo needs it, and the data lifecycle/expiry plan is understood. Otherwise, develop with local Docker PostgreSQL and provision the smallest suitable Cloud SQL test instance only after cost review.
+
+## 3. Required Google Cloud resource layout
+
+Use one Google Cloud project for the hackathon MVP and a consistent prefix such as `echo-`.
+
+```text
+Google Cloud Project: project-echo-<environment>
+  Firebase Hosting site: echo-frontend
+  Artifact Registry repository: echo-images
+  Cloud Run service: echo-api
+  Cloud Run service: echo-worker
+  Cloud Tasks queue: echo-ingestion
+  Cloud SQL instance: echo-postgres
+    database: echo_db
+    extension: vector (Cloud SQL-supported pgvector version)
+  Cloud Storage bucket: <globally-unique>-echo-documents
+  Vertex AI model: gemini-3.5-flash-lite (asia-south1)
+  Secret Manager secrets: database/connector secrets as required
+  Service accounts:
+    echo-api-runtime
+    echo-worker-runtime
+    echo-deploy (federated deployment identity, least privilege)
+  Cloud Logging / Monitoring dashboards and alerts
+  Cloud Billing budget and alerts
+```
+
+Use `asia-south1` for Cloud Run, Cloud SQL, Cloud Storage, Cloud Tasks and the Vertex AI model where those services/model are available. Firebase Hosting is a global CDN. Keep data in one region where possible to reduce latency and cross-region transfer. Confirm every service's current region availability in the console before creation.
+
+## 4. Required project APIs and IAM
+
+Enable only the APIs needed by the resources actually used. Expected APIs include:
+- Cloud Run Admin API
+- Cloud Build API only if using Cloud Build
+- Artifact Registry API
+- Cloud SQL Admin API
+- Cloud Storage API
+- Cloud Tasks API
+- Vertex AI API
+- Secret Manager API
+- Cloud Logging / Monitoring APIs
+- IAM Credentials API and Security Token Service API for Workload Identity Federation
+- Firebase Hosting API / Firebase Management API as required by Firebase CLI workflow
+
+Create separate service accounts for API runtime, worker runtime and deployments. Grant only required roles. Typical role intent:
+- API runtime: Cloud SQL Client, access to required secrets, storage object read/write as needed, Vertex AI User, create Cloud Tasks if Backend dispatches tasks.
+- Worker runtime: Cloud SQL Client, required Cloud Storage read/write, Vertex AI User if AI code calls Gemini, and access only to its job resources.
+- Cloud Tasks OIDC identity: permission to invoke the authenticated Cloud Run worker, not database access.
+- Deployment identity: Cloud Run deploy, Artifact Registry write, Firebase Hosting deploy and actAs only on the required runtime service accounts.
+
+Do not grant Owner or Editor to runtime service accounts. Do not put service account JSON key files in GitHub secrets. Configure GitHub Actions Workload Identity Federation (OIDC) and restrict its trust condition to the correct repository and branch/environment.
+
+## 5. Cloud Run API and worker deployment
+
+API:
+- Deploy the Backend FastAPI Docker image as Cloud Run service `echo-api`.
+- Use request-based billing where appropriate.
+- Set minimum instances to 0 for cost control; choose a conservative maximum instance count.
+- Set CPU, memory, timeout, concurrency and max request size based on actual app needs.
+- Configure `/health` for liveness and `/ready` for readiness.
+- Enforce HTTPS; use Cloud Run IAM or application authentication according to the API route exposure model. Do not accidentally make private worker routes public.
+- Configure CORS to the Firebase Hosting origin only.
+
+Worker:
+- Deploy the same or dedicated worker image as Cloud Run service `echo-worker` with an authenticated HTTP endpoint for Cloud Tasks push delivery.
+- Cloud Tasks must attach an OIDC token from its dedicated service account.
+- Configure retry limits, backoff, dispatch rate and concurrent task limits.
+- Worker must be idempotent; task delivery can occur more than once.
+- Keep `ingestion_jobs` in PostgreSQL as the source of truth for job state. Cloud Tasks is delivery/dispatch, not the only record of job status.
+- Use Cloud Run Jobs only for optional one-off/batch operations such as re-indexing, not as a permanent queue.
+
+Do not use GKE/Kubernetes for this prototype.
+
+## 6. Cloud SQL for PostgreSQL and connectivity
+
+Provision one single-zone Cloud SQL PostgreSQL instance for the demo; do not enable HA/read replicas unless required and cost-approved.
+
+Requirements:
+- PostgreSQL major version 17 unless a tested compatibility issue requires a documented change.
+- Enable `vector` extension and verify actual managed extension version. Cloud SQL currently documents pgvector 0.8.5 for PostgreSQL 13+.
+- Create database `echo_db`, least-privilege database user/role and extensions.
+- Backend owns Alembic migrations; you provide the instance, credentials/identity path and connectivity details.
+- Store connection settings in Secret Manager or use Cloud SQL IAM database authentication where fully implemented and tested.
+- Prefer Cloud SQL connector/Cloud SQL attachment for Cloud Run rather than public IP allowlists. Avoid exposing the DB to 0.0.0.0/0.
+- Configure backups only after checking cost and the selected trial/paid plan behaviour. Export a demo database dump before deleting or changing instances.
+- Provide the connection name and safe connection method to Backend; never send passwords in chat or commit them in `.env`.
+
+## 7. Cloud Storage contract
+
+Create one private bucket in `asia-south1` with uniform bucket-level access and public access prevention.
+
+- Original uploads and extracted files are stored as objects.
+- PostgreSQL stores metadata, `gs://bucket/object` or an opaque object key, SHA-256, content type, size, event date and access metadata.
+- Do not store large binary files in PostgreSQL.
+- Backend should generate short-lived signed upload/download URLs only after checking document ACL. Never put service-account credentials in the browser.
+- Configure lifecycle cleanup for temporary uploads and demo artifacts if retention is not needed.
+- Keep source URL separate from GCS storage URI: a source URL points to Gmail/Drive/SharePoint or original system; a GCS URI is Echo's private stored copy.
+
+## 8. Vertex AI / Gemini contract
+
+Use Vertex AI / Gemini Enterprise Agent Platform model `gemini-3.5-flash-lite` in `asia-south1` as the initial low-cost LLM.
+
+- Confirm the model appears in Model Garden and the target project has quota.
+- Use the `google-genai` Python SDK version 2.0.0 or later.
+- Use Application Default Credentials from the Cloud Run runtime service account, not API keys or service-account JSON keys.
+- Set project and location explicitly; keep model ID and location in configuration.
+- The model supports structured output and function calling. Backend/AI should still expose a narrow allow-listed tool interface only.
+- Use it selectively for structured extraction when rules are insufficient, contradiction review and final answer generation. Do not call it for every document chunk or connector event.
+- Set token/output limits, request rate limits and a daily spending/request cap in Backend.
+- The model is documented for regional availability in `asia-south1`; still verify actual quota. If quota is absent, report the exact blocker and preserve a provider adapter with a clearly labelled mock for development.
+- Do not switch to a global endpoint without explicit approval because endpoint selection does not itself guarantee data residency or in-region processing. If using a global endpoint, document the data-handling implications.
+
+Google SDK compatibility note: do not write new code using `vertexai.generative_models`; use `google-genai` for current Gemini features.
+
+## 9. Secret and identity contract
+
+Use Secret Manager for required secret values such as third-party connector client secrets and any DB password not replaced by IAM DB authentication.
+
+Runtime config template:
+
+```env
+APP_ENV=production
+GOOGLE_CLOUD_PROJECT=<project-id>
+GOOGLE_CLOUD_LOCATION=asia-south1
+GOOGLE_CLOUD_STORAGE_BUCKET=<bucket-name>
+CLOUD_SQL_CONNECTION_NAME=<project>:asia-south1:<instance>
+DB_NAME=echo_db
+DB_USER=<least-privilege-user-or-iam-db-user>
+VERTEX_AI_LOCATION=asia-south1
+VERTEX_AI_MODEL=gemini-3.5-flash-lite
+GOOGLE_GENAI_USE_ENTERPRISE=True
+CLOUD_TASKS_LOCATION=asia-south1
+CLOUD_TASKS_QUEUE=echo-ingestion
+CLOUD_TASKS_WORKER_URL=<authenticated-cloud-run-worker-url>
+CLOUD_TASKS_INVOKER_SERVICE_ACCOUNT=<service-account-email>
+CORS_ORIGINS=https://<firebase-hosting-domain>
+```
+
+Use Cloud Run attached service accounts and Application Default Credentials. `GOOGLE_APPLICATION_CREDENTIALS` must not point to a committed key file. Do not expose any server secret with a `VITE_` prefix.
+
+User identity and cloud workload identity are different:
+- Keep the organization OIDC provider defined by Backend (for example Microsoft Entra ID if the organization uses Microsoft 365).
+- Google Cloud IAM service accounts authenticate Echo workloads to Google APIs.
+- Gmail/Drive OAuth credentials belong to the Google connector; Outlook/Teams still require Microsoft Graph app registration and permissions even though the backend runs on Google Cloud.
+- Use least-privilege read-only scopes for connectors wherever possible.
+
+## 10. Firebase Hosting and frontend deployment
+
+- Create a Firebase project/site linked to the appropriate Google Cloud project.
+- Host the built React/Vite static app with Firebase Hosting, not Firebase App Hosting unless server-side rendering is actually required.
+- Confirm Vite build output (normally `dist/`) from the repository.
+- Configure SPA fallback rewrite to `index.html`.
+- Supply only public `VITE_API_BASE_URL` to the frontend. Never supply database, Vertex AI, Cloud Storage or service-account credentials to the browser.
+- Configure Firebase Hosting preview channels for review if useful.
+- Ensure Backend CORS allows the final Firebase Hosting origin.
+- Firebase Hosting currently provides 10 GB storage and up to 360 MB/day free data transfer; verify current quotas before the demo.
+
+## 11. Artifact Registry and CI/CD
+
+- Create regional Docker repository `echo-images` in `asia-south1`.
+- Tag images with immutable commit SHA; avoid deploying `latest` as the only reference.
+- GitHub Actions pipeline: tests -> build -> authenticate using Workload Identity Federation -> push API/worker images -> deploy Cloud Run -> deploy Firebase Hosting -> smoke-test `/health` and `/ready`.
+- Restrict federation to the actual repository, branch and GitHub environment.
+- No static JSON keys in GitHub secrets. Document the federation provider, service account and trust conditions without exposing tokens.
+
+## 12. Monitoring, budgets and incident controls
+
+Set up Cloud Logging structured logs and Cloud Monitoring dashboards/alerts for:
+- Cloud Run request count, latency, 4xx/5xx, instance count and memory/CPU.
+- Cloud Tasks queue depth, retry counts, dispatch failures and age of oldest task.
+- Cloud SQL connections, CPU, memory, disk and availability.
+- Cloud Storage growth and operations.
+- Vertex AI request count, errors, token usage and estimated spend.
+- End-to-end ingestion duration and failed job count.
+
+Redact access tokens, source document bodies, personal information and secrets from logs. Add a correlation/request ID across FastAPI, Cloud Tasks and the worker.
+
+Create Cloud Billing Budget alerts at conservative thresholds based on verified credit/budget. Alerts only notify; they do not automatically shut down resources. Maintain a daily cost ledger and an emergency shutdown/cleanup list. Explicitly identify which resources hold data before deletion.
+
+## 13. Health checks and tests
+
+Coordinate with Backend for:
+- `GET /health` -> liveness.
+- `GET /ready` -> database/dependency readiness; must not call Gemini on every probe.
+
+Cloud acceptance tests:
+1. Firebase site loads and SPA routes work.
+2. Cloud Run API health endpoint returns 200.
+3. Cloud Run worker is not publicly callable without the Cloud Tasks OIDC identity.
+4. Cloud SQL connection succeeds from API and worker identities.
+5. `CREATE EXTENSION vector` succeeds and the version is confirmed.
+6. Cloud Storage upload/download via short-lived authorized URLs works; bucket remains private.
+7. Cloud Tasks can dispatch an authenticated test job and receive expected success.
+8. Vertex AI test call succeeds with the intended model/location and logs token use.
+9. GitHub Actions deploys using federation without JSON key files.
+10. Budget alerts, max instances and min-instance-zero settings are visible and documented.
+11. Cross-project/unauthorized data access is denied at application/database level.
+12. Cost ledger and cleanup runbook are complete.
+
+Never report a service as deployed until verified through the Cloud Console/CLI and a live smoke test.
+
+## 14. Required handoff to the other teams
+
+Provide a secure deployment handoff containing:
+- GCP project ID and region `asia-south1`.
+- Firebase Hosting URL and public Cloud Run API base URL.
+- Cloud SQL instance connection name, database name and approved connection method (no passwords in the handoff).
+- Cloud Storage bucket name and service-account permissions.
+- Cloud Tasks queue name, worker URL and OIDC invoker service account.
+- Vertex AI location/model ID and quota-test status.
+- Secret Manager secret names (not secret values).
+- API/worker runtime service-account names and exact roles.
+- Artifact Registry repository and deployed image tags.
+- GitHub Actions workflow status.
+- Logging/Monitoring dashboard and budget-alert status.
+- Known restrictions, expected costs, cleanup steps and blockers.
+
+## 15. Final deliverables
+
+1. GCP resource inventory and architecture diagram.
+2. Cost-verified resource plan and verified credit/expiry details.
+3. Deployed Cloud Run API and worker.
+4. Cloud SQL PostgreSQL 17 + verified pgvector extension.
+5. Private Cloud Storage bucket and signed URL flow.
+6. Cloud Tasks queue and secure worker dispatch.
+7. Vertex AI `gemini-3.5-flash-lite` access test via `google-genai`.
+8. Firebase Hosting deployment URL.
+9. IAM/service-account map, Secret Manager configuration and Workload Identity Federation setup.
+10. GitHub Actions CI/CD and smoke-test evidence.
+11. Cloud Logging/Monitoring dashboards and budget alerts.
+12. Daily cost ledger and cleanup/emergency shutdown runbook.
+13. A clear handoff note to AI/ML, Backend and Frontend.
+
+## How you must assist this single team member
+
+1. Inspect the actual GCP project, billing account, repository and deployment state before creating or changing resources.
+2. Translate the work into a short ordered checklist. Start with billing/credits, API enablement, region and cost review.
+3. Never assume Azure resources or Azure credits are available in GCP.
+4. Create only resources needed for the demonstrated vertical slice. Verify price/quotas first.
+5. Use least privilege, Workload Identity Federation and runtime service accounts. Never create broad Owner roles or commit service-account keys.
+6. Preserve the Backend OpenAPI schema and AI contracts. Do not change application field names to match a cloud provider.
+7. Run actual deployment and health checks. Report exact commands and real output; never claim success without evidence.
+8. Keep deployment reproducible through Docker and GitHub Actions.
+9. Record resources, estimated and actual cost, expiry, cleanup steps, blockers and handoff values.
+10. If a required GCP service/model/credit is unavailable, report it and propose the smallest compatible alternative. Do not silently switch regions, models or providers.
+
+Start by verifying GCP billing/credit eligibility, then provision the minimum Google Cloud resources needed for the Echo ingestion -> memory -> discovery -> UI demonstration.

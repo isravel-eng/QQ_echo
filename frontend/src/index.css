@@ -1,0 +1,120 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/source-serif-4';
+@import 'tailwindcss';
+
+@theme {
+  /* Core architectural surfaces */
+  --color-canvas: #F7F6F3;
+  --color-surface: #FFFFFF;
+  --color-surface-recessed: #F2F0EB;
+  --color-border: #E6E4DF;
+  --color-border-strong: #D6D3CD;
+
+  /* Sidebar anchor */
+  --color-sidebar: #111827;
+  --color-sidebar-hover: #1F2937;
+  --color-sidebar-border: #1F2937;
+  --color-sidebar-muted: #9CA3AF;
+
+  /* Ink & typography hierarchy */
+  --color-ink: #111827;
+  --color-ink-secondary: #4B5563;
+  --color-ink-muted: #6B7280;
+
+  /* Restrained signature accent: deep architectural teal */
+  --color-accent: #0F766E;
+  --color-accent-hover: #115E59;
+  --color-accent-soft: #F0FDFA;
+  --color-accent-border: #CCFBF1;
+
+  /* Desaturated semantic tones (status chips & alerts only) */
+  --color-sage-text: #166534;
+  --color-sage-bg: #ECFDF5;
+  --color-sage-border: #BBF7D0;
+
+  --color-ochre-text: #92400E;
+  --color-ochre-bg: #FFFBEB;
+  --color-ochre-border: #FDE68A;
+
+  --color-crimson-text: #991B1B;
+  --color-crimson-bg: #FEF2F2;
+  --color-crimson-border: #FECACA;
+
+  --color-slate-text: #334155;
+  --color-slate-bg: #F1F5F9;
+  --color-slate-border: #CBD5E1;
+
+  /* Typography */
+  --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-serif: 'Source Serif 4 Variable', 'Source Serif 4', Georgia, Cambria, 'Times New Roman', serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Subtle layered elevation */
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: 0 2px 6px rgba(15, 23, 42, 0.06);
+  --shadow-dialog: 0 12px 32px rgba(15, 23, 42, 0.14);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  /* Accessible, understated focus rings */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  /* Smooth restrained transitions */
+  a,
+  button,
+  input,
+  select,
+  textarea {
+    transition-property: color, background-color, border-color, box-shadow, opacity;
+    transition-duration: 150ms;
+    transition-timing-function: ease;
+  }
+}
+
+.editorial-heading {
+  font-family: var(--font-serif);
+  letter-spacing: -0.015em;
+}
+
+.evidence-serif {
+  font-family: var(--font-serif);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.card-surface {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-card);
+}
+
+.card-surface-interactive {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-card);
+}
+
+.card-surface-interactive:hover {
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-card-hover);
+}

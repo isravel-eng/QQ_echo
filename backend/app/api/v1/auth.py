@@ -1,0 +1,141 @@
+"""Auth routes: demo login, demo-users discovery, /auth/me, /auth/permissions."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.app.config import Settings, get_settings
+from backend.app.database.models import Membership, Organization, User
+from backend.app.database.session import get_db
+from backend.app.envelope import AppError, ok
+from backend.app.schemas.api import LoginRequest
+from backend.app.security import (
+    AUTH_RATE_LIMITER,
+    AuthContext,
+    client_key,
+    create_access_token,
+    get_current_user,
+    verify_password,
+)
+from backend.app.services.audit import record_audit
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.get("/demo-users")
+def list_demo_users(
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    if not settings.demo_mode or settings.auth_mode != "demo":
+        raise AppError(404, "NOT_FOUND", "Demo user directory is disabled outside demo mode.")
+    rows = db.execute(
+        select(User, Membership)
+        .join(Membership, Membership.user_id == User.id)
+        .where(User.is_active.is_(True))
+        .order_by(Membership.role.asc(), User.email.asc())
+    ).all()
+    return ok(
+        {
+            "items": [
+                {
+                    "email": u.email,
+                    "name": u.name,
+                    "role": m.role,
+                    "password_hint": "echo-demo-2026 (synthetic local demo only)",
+                }
+                for u, m in rows
+            ],
+            "notice": "Demo authentication mode is active. Synthetic demo accounts only — not production OIDC.",
+        }
+    )
+
+
+@router.post("/login")
+def login(
+    payload: LoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    AUTH_RATE_LIMITER.check(client_key(request, "login"))
+    if settings.auth_mode != "demo":
+        raise AppError(400, "BAD_REQUEST", "Password demo login is disabled when AUTH_MODE != demo.")
+    row = db.execute(
+        select(User, Membership, Organization)
+        .join(Membership, Membership.user_id == User.id)
+        .join(Organization, Organization.id == Membership.organization_id)
+        .where(User.email == payload.email.strip().lower(), User.is_active.is_(True))
+    ).first()
+    if row is None or not verify_password(payload.password, row[0].password_hash):
+        raise AppError(401, "UNAUTHENTICATED", "Invalid email or password.")
+    user, membership, org = row
+    token, expires_in = create_access_token(
+        user_id=user.id,
+        organization_id=org.id,
+        role=membership.role,
+        email=user.email,
+        settings=settings,
+    )
+    record_audit(
+        db,
+        organization_id=org.id,
+        actor_id=user.id,
+        action="auth_login",
+        resource_type="user",
+        resource_id=user.id,
+        metadata={"auth_mode": settings.auth_mode, "role": membership.role},
+    )
+    db.commit()
+    return ok(
+        {
+            "access_token": token,
+            "token_type": "bearer",
+            "expires_in": expires_in,
+            "user": {
+                "id": str(user.id),
+                "email": user.email,
+                "name": user.name,
+                "role": membership.role,
+            },
+        }
+    )
+
+
+@router.get("/me")
+def get_me(
+    auth: AuthContext = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+):
+    llm_live = bool(settings.llm_provider == "gemini" and settings.gemini_api_key and settings.gemini_model)
+    return ok(
+        {
+            "user": {
+                "id": str(auth.user_id),
+                "email": auth.email,
+                "name": auth.name,
+                "role": auth.role,
+            },
+            "organization": {
+                "id": str(auth.organization_id),
+                "name": auth.organization_name,
+            },
+            "mode": {
+                "auth_mode": settings.auth_mode,
+                "demo_mode": settings.demo_mode,
+                "llm_provider": settings.llm_provider,
+                "llm_live": llm_live,
+                "llm_model": settings.gemini_model if llm_live else None,
+                "embedding_provider": settings.embedding_provider,
+                "embedding_model": settings.embedding_model,
+                "embedding_dimension": settings.embedding_dimension,
+            },
+        }
+    )
+
+
+@router.get("/permissions")
+def get_permissions(auth: AuthContext = Depends(get_current_user)):
+    return ok({"role": auth.role, "permissions": auth.permissions})

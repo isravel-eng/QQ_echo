@@ -1,0 +1,13 @@
+[tool.pytest.ini_options]
+pythonpath = ["ai_engine", "backend"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["ai_engine/tests", "backend/tests", "tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]

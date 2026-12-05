@@ -1,0 +1,81 @@
+# Project Echo — Render Blueprint (Free tier only; NO paid worker, NO cron, NO paid disk, NO auto-DB)
+# Do NOT deploy until the human explicitly reviews costs/limits and sets secrets in Render Dashboard.
+# Database: provision an external Neon Free (Singapore) or Render Postgres Free database manually
+# and set DATABASE_URL in the echo-api Render environment dashboard.
+
+services:
+  - type: web
+    name: echo-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    region: singapore
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_NAME
+        value: project-echo
+      - key: API_PREFIX
+        value: /api/v1
+      - key: AUTH_MODE
+        value: demo
+      - key: DEMO_MODE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL_MODE
+        value: require
+      - key: DB_POOL_SIZE
+        value: "2"
+      - key: DB_MAX_OVERFLOW
+        value: "2"
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: MAX_UPLOAD_SIZE_MB
+        value: "5"
+      - key: UPLOAD_STORAGE_BACKEND
+        value: postgres_bytea
+      - key: EMBEDDING_PROVIDER
+        value: fastembed
+      - key: EMBEDDING_MODEL
+        value: sentence-transformers/all-MiniLM-L6-v2
+      - key: EMBEDDING_DIMENSION
+        value: "384"
+      - key: EMBEDDING_BATCH_SIZE
+        value: "8"
+      - key: LLM_PROVIDER
+        value: mock
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: JOB_WORKER_ENABLED
+        value: "true"
+      - key: JOB_WORKER_POLL_SECONDS
+        value: "3"
+      - key: JOB_WORKER_CONCURRENCY
+        value: "1"
+      - key: MAX_JOB_ATTEMPTS
+        value: "3"
+      - key: LOG_LEVEL
+        value: INFO
+
+  - type: web
+    name: echo-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false

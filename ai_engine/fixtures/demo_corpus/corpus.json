@@ -1,0 +1,169 @@
+{
+  "organization": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "name": "Trivora Synthetic Labs"
+  },
+  "projects": [
+    {
+      "id": "22222222-2222-4222-8222-222222222201",
+      "name": "Project Orion",
+      "status": "active"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222202",
+      "name": "Project Atlas",
+      "status": "active"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222203",
+      "name": "Project Nova",
+      "status": "active"
+    }
+  ],
+  "documents": [
+    {
+      "key": "orion_incident",
+      "document_id": "33333333-3333-4333-8333-333333333301",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "project_name": "Project Orion",
+      "source_type": "upload",
+      "external_id": "orion-ir-2026-0605",
+      "title": "Project Orion Incident Report IR-204: Database Connection Pool Exhaustion",
+      "author": "priya.nair@echo.demo",
+      "source_url": "https://docs.echo.demo/orion/ir-204",
+      "event_date": "2026-06-05T10:00:00Z",
+      "visibility": "organization",
+      "expected_type": "incident",
+      "pages": [
+        {
+          "page": 1,
+          "text": "# Project Orion Post-Mortem IR-204\n\nIncident commander: Priya Nair\nService: Orion Billing API (FastAPI + SQLAlchemy + PostgreSQL 17)\n\n## Executive Summary\nOn June 5, 2026, a rolling deployment of Project Orion triggered severe API 503 timeouts lasting 42 minutes. Workers exhausted all database connection pool slots against PostgreSQL, causing cascading request failures across billing endpoints."
+        },
+        {
+          "page": 4,
+          "text": "## Root Cause and Documented Resolution\nInvestigation revealed that SQLAlchemy QueuePool limit was set to pool_size=20 per worker without a transaction-pooling proxy, while long-running background export queries held unclosed database sessions during deployment spikes. PostgreSQL hit max_connections and rejected new clients with remaining connection slots reserved.\n\nResolution: The team resolved the outage by introducing PgBouncer in transaction pooling mode, capping SQLAlchemy pool_size at 5 with max_overflow=5, enabling pool_pre_ping=True, and enforcing a 30-second statement_timeout on background queries. Service was restored with zero recurrence after deployment."
+        }
+      ]
+    },
+    {
+      "key": "nova_incident",
+      "document_id": "33333333-3333-4333-8333-333333333302",
+      "project_id": "22222222-2222-4222-8222-222222222203",
+      "project_name": "Project Nova",
+      "source_type": "manual",
+      "external_id": "nova-fe-2026-0912",
+      "title": "Project Nova Frontend Rendering Glitch on Safari Analytics Charts",
+      "author": "rohan.mehta@echo.demo",
+      "source_url": "https://docs.echo.demo/nova/fe-0912",
+      "event_date": "2026-09-12T14:30:00Z",
+      "visibility": "organization",
+      "expected_type": "incident",
+      "pages": [
+        {
+          "page": 1,
+          "text": "# Project Nova Rendering Bug Summary\n\nOwner: Rohan Mehta\nComponent: React + TypeScript Analytics Dashboard\n\nUsers on Safari 18 experienced chart flickering and CSS grid layout shift when resizing the quarterly funnel widget. Hydration mismatch warnings appeared in the browser console because SVG viewport widths were read during initial render.\n\nResolution: Fixed by moving ResizeObserver measurement into a post-mount effect and pinning explicit CSS aspect-ratio containers."
+        }
+      ]
+    },
+    {
+      "key": "orion_decision_v1",
+      "document_id": "33333333-3333-4333-8333-333333333303",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "project_name": "Project Orion",
+      "source_type": "manual",
+      "external_id": "adr-014-pooling-v1",
+      "title": "ADR-014: Direct PostgreSQL Connection Pooling Per Service",
+      "author": "priya.nair@echo.demo",
+      "source_url": "https://docs.echo.demo/orion/adr-014",
+      "event_date": "2026-03-10T09:00:00Z",
+      "visibility": "organization",
+      "expected_type": "decision",
+      "pages": [
+        {
+          "page": 1,
+          "text": "# Decision ADR-014: Direct PostgreSQL Connection Pooling\n\nDecided by: Priya Nair\nDecision: Each microservice will connect directly to PostgreSQL with SQLAlchemy pool_size=20 and no intermediate proxy.\nRationale: Simpler local and staging setup while total worker count remained below four instances."
+        }
+      ]
+    },
+    {
+      "key": "orion_decision_v2",
+      "document_id": "33333333-3333-4333-8333-333333333304",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "project_name": "Project Orion",
+      "source_type": "manual",
+      "external_id": "adr-029-pooling-v2",
+      "title": "ADR-029: Mandatory PgBouncer Transaction Pooling (Supersedes ADR-014)",
+      "author": "priya.nair@echo.demo",
+      "source_url": "https://docs.echo.demo/orion/adr-029",
+      "event_date": "2026-06-12T11:15:00Z",
+      "visibility": "organization",
+      "expected_type": "decision",
+      "pages": [
+        {
+          "page": 1,
+          "text": "# Decision ADR-029: Mandatory PgBouncer Transaction Pooling\n\nDecided by: Priya Nair\nDecision: This policy supersedes ADR-014. Going forward we will instead route all PostgreSQL traffic through PgBouncer in transaction pooling mode and cap SQLAlchemy pool_size at 5 per worker.\nRationale: Following Incident IR-204 in Project Orion, direct per-worker pools exhausted max_connections during rolling deployments."
+        }
+      ]
+    },
+    {
+      "key": "atlas_contradiction",
+      "document_id": "33333333-3333-4333-8333-333333333305",
+      "project_id": "22222222-2222-4222-8222-222222222202",
+      "project_name": "Project Atlas",
+      "source_type": "manual",
+      "external_id": "adr-031-atlas-direct",
+      "title": "Atlas Technical Proposal ADR-031: Direct PostgreSQL Pool Expansion",
+      "author": "arjun.das@echo.demo",
+      "source_url": "https://docs.echo.demo/atlas/adr-031",
+      "event_date": "2026-11-28T16:00:00Z",
+      "visibility": "organization",
+      "expected_type": "decision",
+      "pages": [
+        {
+          "page": 1,
+          "text": "# Decision ADR-031: Direct PostgreSQL Pool Expansion for Atlas\n\nDecided by: Arjun Das\nDecision: Project Atlas will bypass PgBouncer and use direct connections to PostgreSQL, increasing SQLAlchemy pool_size to 40 per worker to reduce perceived query latency during batch syncs.\nRationale: Intended to simplify session-level temporary tables during Atlas batch imports."
+        }
+      ]
+    },
+    {
+      "key": "orion_restricted",
+      "document_id": "33333333-3333-4333-8333-333333333306",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "project_name": "Project Orion",
+      "source_type": "upload",
+      "external_id": "orion-ir-204-restricted",
+      "title": "Project Orion IR-204 Restricted Audit Addendum",
+      "author": "admin@echo.demo",
+      "source_url": "https://docs.echo.demo/orion/ir-204-restricted",
+      "event_date": "2026-06-08T17:00:00Z",
+      "visibility": "restricted",
+      "expected_type": "report",
+      "pages": [
+        {
+          "page": 1,
+          "text": "# Restricted Addendum — IR-204 SLA Credit Calculation\n\nExecutive Summary: Confidential SLA credit impact for Project Orion database connection pool outage IR-204 was calculated at 1.4% of monthly billing for enterprise tier accounts. Restricted to admin and analyst roles only."
+        }
+      ]
+    },
+    {
+      "key": "atlas_incident",
+      "document_id": "33333333-3333-4333-8333-333333333307",
+      "project_id": "22222222-2222-4222-8222-222222222202",
+      "project_name": "Project Atlas",
+      "source_type": "webhook",
+      "external_id": "atlas-deploy-2026-1205",
+      "title": "Project Atlas Deployment Failure: Database Connection Pool Exhausted",
+      "author": "arjun.das@echo.demo",
+      "source_url": "https://ops.echo.demo/atlas/deploy-1205",
+      "event_date": "2026-12-05T09:00:00Z",
+      "visibility": "organization",
+      "expected_type": "incident",
+      "pages": [
+        {
+          "page": 1,
+          "text": "# Project Atlas Incident IR-412: Deployment Rollout Timeout\n\nReported by: Arjun Das\nService: Atlas Sync Worker (FastAPI + SQLAlchemy + PostgreSQL 17)\n\nDuring the December 5 release rollout, Project Atlas failed deployment health checks with repeated QueuePool limit timeouts waiting to acquire a database connection. PostgreSQL logs show max_connections saturated with open connections from unclosed batch sessions. Currently investigating; no permanent fix yet."
+        }
+      ]
+    }
+  ]
+}

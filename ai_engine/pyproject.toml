@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "echo-ai-engine"
+version = "1.0.0"
+description = "Project Echo intelligence engine: ingestion, embeddings, hybrid retrieval, forgotten-knowledge discovery, memory evolution, anomaly detection, grounded answers."
+requires-python = ">=3.12"
+dependencies = [
+  "pydantic>=2.8",
+  "pydantic-settings>=2.4",
+  "numpy>=1.26",
+  "scikit-learn>=1.5",
+  "fastembed>=0.4",
+  "pymupdf>=1.24",
+  "python-docx>=1.1",
+  "google-genai>=1.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["ai_engine*"]
+
+[tool.setuptools.package-data]
+ai_engine = ["py.typed"]

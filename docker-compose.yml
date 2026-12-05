@@ -1,0 +1,23 @@
+name: project-echo
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: echo-db
+    environment:
+      POSTGRES_USER: echo
+      POSTGRES_PASSWORD: echo_dev_password   # development only
+      POSTGRES_DB: echo_db
+    ports:
+      # Loopback only. Host port 5433 (5432 is blocked on this Windows machine).
+      - "127.0.0.1:${ECHO_DB_PORT:-5433}:5432"
+    volumes:
+      - echo_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U echo -d echo_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  echo_pgdata:
