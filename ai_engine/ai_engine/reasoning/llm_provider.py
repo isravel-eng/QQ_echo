@@ -382,19 +382,70 @@ class AdaptionProvider(LLMProvider):
             ) from exc
         return Adaption(api_key=self._api_key, timeout=self._timeout, max_retries=0)
 
-    def _call_responses_api(self, *, instructions: str, grounded_prompt: str) -> RawLLMResponse:
+    @staticmethod
+    def _citations_from_evidence_indices(
+        answer: str,
+        evidence_indices: Any,
+        context: list[ContextItem],
+    ) -> list[dict[str, Any]]:
+        """Resolve model-selected 1-based evidence indices to exact Echo-owned citations.
+
+        Adaption never has to copy UUIDs or source quotations. The model can only select from
+        the already-authorized context supplied in this request; Echo constructs citation IDs
+        and exact source quotes from those same immutable context objects.
+        """
+        if not isinstance(evidence_indices, list):
+            return []
+
+        citations: list[dict[str, Any]] = []
+        seen: set[int] = set()
+        for raw_index in evidence_indices[:3]:
+            # bool is a subclass of int in Python, so require the exact int type.
+            if type(raw_index) is not int or raw_index < 1 or raw_index > len(context):
+                continue
+            if raw_index in seen:
+                continue
+            seen.add(raw_index)
+
+            item = context[raw_index - 1]
+            quote = _best_quote(answer, item.content, max_len=220)
+            if not quote or len(quote.strip()) < 8:
+                continue
+            citations.append(
+                {
+                    "knowledge_id": str(item.knowledge_id),
+                    "document_id": str(item.document_id),
+                    "quote": quote,
+                    "page": item.page,
+                    "section": item.section,
+                    "title": item.title,
+                }
+            )
+        return citations
+
+    def _call_responses_api(
+        self,
+        *,
+        instructions: str,
+        grounded_prompt: str,
+        context: list[ContextItem],
+    ) -> RawLLMResponse:
         client = self._get_client()
 
-        # Adaption Inference Stacks may not honor strict JSON-only instructions consistently.
-        # Keep the response contract explicit in the request while retaining parser resilience.
+        # Ask Adaption to select short, numbered evidence references instead of copying long
+        # UUIDs and exact quotations. Echo resolves these references against its authorized
+        # context and constructs exact citations locally.
         structured_instructions = (
             instructions.rstrip()
-            + "\\n\\nOUTPUT CONTRACT: Return exactly one JSON object and no Markdown or prose outside it. "
-            + "Required keys: answer (string), confidence (supported|partial|insufficient), "
-            + "insufficient_evidence (boolean), citations (array), follow_up_suggestions (array). "
-            + "Every citation must reference an exact supplied knowledge_id and document_id and contain "
-            + "an exact verbatim quote from the corresponding evidence. If evidence is insufficient, "
-            + "return an empty citations array and set insufficient_evidence=true."
+            + "\n\nOUTPUT CONTRACT: Return exactly one JSON object and no Markdown outside it. "
+            + "Required keys: answer (string, maximum 120 words), confidence "
+            + "(supported|partial|insufficient), insufficient_evidence (boolean), "
+            + "evidence_indices (array of 1-based integer indexes), and follow_up_suggestions "
+            + "(array of up to 3 short strings). Select at most 3 evidence indexes from the numbered "
+            + "Evidence items supplied in the user input. Never return citation UUIDs or copied quotes; "
+            + "Echo will construct exact citations from the selected source records. "
+            + "Use an empty evidence_indices array and insufficient_evidence=true if the records "
+            + "do not support the answer."
         )
         create_kwargs: dict[str, Any] = {
             "model": self._model,
@@ -404,9 +455,8 @@ class AdaptionProvider(LLMProvider):
             "max_output_tokens": self._max_output_tokens,
             "store": False,
         }
-        # For internal PostgreSQL-grounded Q&A on an Inference Stack, pass tools=[] so Adaption
-        # keeps latency low and never replaces Echo's authoritative database citations.
-        # GitHub read-only connector calls use `inspect_github_readonly()` explicitly.
+        # Ask Memory and anomaly explanations remain grounded in Project Echo's existing
+        # authorized context. GitHub tool access is a separate, explicitly read-only operation.
         if self.is_stack:
             create_kwargs["tools"] = []
 
@@ -414,7 +464,7 @@ class AdaptionProvider(LLMProvider):
         for attempt in range(self._max_retries + 1):
             try:
                 response = client.responses.create(**create_kwargs)
-                return self._parse_response(response)
+                return self._parse_response(response, context=context)
             except LLMMalformedResponseError:
                 raise
             except TimeoutError as exc:
@@ -422,7 +472,6 @@ class AdaptionProvider(LLMProvider):
             except Exception as exc:
                 exc_name = type(exc).__name__.lower()
                 msg = str(exc)
-                # Ensure API key can never leak into error strings.
                 safe_msg = msg.replace(self._api_key, "[REDACTED]")
                 msg_low = safe_msg.lower()
                 status_code = getattr(exc, "status_code", None)
@@ -463,7 +512,11 @@ class AdaptionProvider(LLMProvider):
         conversation_state: ConversationState | None = None,
     ) -> RawLLMResponse:
         prompt = build_grounded_prompt(question, context, conversation_state)
-        return self._call_responses_api(instructions=SYSTEM_PROMPT, grounded_prompt=prompt)
+        return self._call_responses_api(
+            instructions=SYSTEM_PROMPT,
+            grounded_prompt=prompt,
+            context=context,
+        )
 
     def synthesize_prompt(
         self,
@@ -473,9 +526,13 @@ class AdaptionProvider(LLMProvider):
         question: str,
         context: list[ContextItem],
     ) -> RawLLMResponse:
-        return self._call_responses_api(instructions=instructions, grounded_prompt=grounded_prompt)
+        return self._call_responses_api(
+            instructions=instructions,
+            grounded_prompt=grounded_prompt,
+            context=context,
+        )
 
-    def _parse_response(self, response: Any) -> RawLLMResponse:
+    def _parse_response(self, response: Any, *, context: list[ContextItem]) -> RawLLMResponse:
         resp_error = getattr(response, "error", None)
         if resp_error is not None:
             raise LLMUnavailableError(f"Adaption response reported error: {resp_error}")
@@ -491,6 +548,17 @@ class AdaptionProvider(LLMProvider):
         if conf not in {"supported", "partial", "insufficient"}:
             conf = "partial"
 
+        evidence_indices = data.get("evidence_indices")
+        if isinstance(evidence_indices, list):
+            citations = self._citations_from_evidence_indices(
+                answer=data["answer"].strip(),
+                evidence_indices=evidence_indices,
+                context=context,
+            )
+        else:
+            # Backward compatibility for responses generated by a pre-index Stack prompt.
+            citations = data.get("citations") if isinstance(data.get("citations"), list) else []
+
         target_desc = (
             f"Adaption Inference Stack ({self._model}"
             + (f" -> {resolved_model}" if resolved_model and resolved_model != self._model else "")
@@ -502,7 +570,7 @@ class AdaptionProvider(LLMProvider):
             answer=data["answer"].strip(),
             confidence=conf,
             insufficient_evidence=bool(data.get("insufficient_evidence", conf == "insufficient")),
-            citations=data.get("citations") if isinstance(data.get("citations"), list) else [],
+            citations=citations,
             follow_up_suggestions=[
                 str(s) for s in (data.get("follow_up_suggestions") or [])[:3] if isinstance(s, str)
             ],
