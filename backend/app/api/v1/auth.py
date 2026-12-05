@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.config import Settings, get_settings
 from backend.app.database.models import Membership, Organization, User
-from backend.app.database.session import get_db
+from backend.app.database.session import get_db, set_tenant_context
 from backend.app.envelope import AppError, ok
 from backend.app.schemas.api import LoginRequest
 from backend.app.security import (
@@ -23,6 +25,10 @@ from backend.app.services.audit import record_audit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+DEMO_ORG_ID = UUID("11111111-1111-4111-8111-111111111111")
+DEMO_PASSWORD = "echo-demo-2026"
+DEMO_EMAILS = ("admin@echo.demo", "analyst@echo.demo", "viewer@echo.demo")
+
 
 @router.get("/demo-users")
 def list_demo_users(
@@ -34,7 +40,11 @@ def list_demo_users(
     rows = db.execute(
         select(User, Membership)
         .join(Membership, Membership.user_id == User.id)
-        .where(User.is_active.is_(True))
+        .where(
+            User.is_active.is_(True),
+            Membership.organization_id == DEMO_ORG_ID,
+            User.email.in_(DEMO_EMAILS),
+        )
         .order_by(Membership.role.asc(), User.email.asc())
     ).all()
     return ok(
@@ -44,7 +54,7 @@ def list_demo_users(
                     "email": u.email,
                     "name": u.name,
                     "role": m.role,
-                    "password_hint": "echo-demo-2026 (synthetic local demo only)",
+                    "password_hint": DEMO_PASSWORD,
                 }
                 for u, m in rows
             ],
@@ -68,10 +78,12 @@ def login(
         .join(Membership, Membership.user_id == User.id)
         .join(Organization, Organization.id == Membership.organization_id)
         .where(User.email == payload.email.strip().lower(), User.is_active.is_(True))
+        .order_by((Membership.organization_id == DEMO_ORG_ID).desc(), Membership.created_at.asc())
     ).first()
     if row is None or not verify_password(payload.password, row[0].password_hash):
         raise AppError(401, "UNAUTHENTICATED", "Invalid email or password.")
     user, membership, org = row
+    set_tenant_context(db, org.id)
     token, expires_in = create_access_token(
         user_id=user.id,
         organization_id=org.id,

@@ -28,6 +28,7 @@ describe('LoginPage', () => {
     await user.click(analystBtn);
 
     expect(screen.getByLabelText(/Email address/i)).toHaveValue('analyst@echo.demo');
+    expect(screen.getByLabelText(/Password/i)).toHaveValue('echo-demo-2026');
 
     await user.click(screen.getByRole('button', { name: /Sign in to Echo/i }));
 
@@ -43,6 +44,33 @@ describe('LoginPage', () => {
     await user.click(screen.getByRole('button', { name: /Sign in to Echo/i }));
 
     expect(await screen.findByText(/Invalid email or password/i)).toBeInTheDocument();
+  });
+
+  it('handles unavailable /auth/demo-users without falsely claiming demo accounts are configured', async () => {
+    server.use(
+      http.get(`${API}/auth/demo-users`, () =>
+        HttpResponse.json(fail('INTERNAL_ERROR', 'Backend unavailable'), { status: 500 }),
+      ),
+    );
+    renderApp({ route: '/login', authenticated: false });
+
+    expect(await screen.findByText(/Demo accounts currently unavailable/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Seeded demo accounts \(click to fill\)/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Demo Authentication — Local\/Development Mode Only/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it('handles 404 /auth/demo-users when demo mode is disabled', async () => {
+    server.use(
+      http.get(`${API}/auth/demo-users`, () =>
+        HttpResponse.json(fail('NOT_FOUND', 'Demo user directory disabled'), { status: 404 }),
+      ),
+    );
+    renderApp({ route: '/login', authenticated: false });
+
+    expect(await screen.findByText(/Demo account directory is disabled by the server/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Seeded demo accounts \(click to fill\)/i)).not.toBeInTheDocument();
   });
 });
 

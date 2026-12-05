@@ -100,11 +100,17 @@ def test_auth_envelopes_and_role_guards(seeded_app) -> None:
     assert err_body["error"]["code"] == "UNAUTHENTICATED"
     assert err_body["meta"]["request_id"]
 
-    # Demo users list
+    # Demo users list returns exact loginable password_hint and authenticates every demo user
     r_demo = client.get("/api/v1/auth/demo-users")
     assert r_demo.status_code == 200
-    emails = {u["email"] for u in r_demo.json()["data"]["items"]}
-    assert {"admin@echo.demo", "analyst@echo.demo", "viewer@echo.demo"}.issubset(emails)
+    demo_items = r_demo.json()["data"]["items"]
+    emails = {u["email"] for u in demo_items}
+    assert emails == {"admin@echo.demo", "analyst@echo.demo", "viewer@echo.demo"}
+    for item in demo_items:
+        assert item["password_hint"] == DEMO_PASSWORD
+        r_quick = client.post("/api/v1/auth/login", json={"email": item["email"], "password": item["password_hint"]})
+        assert r_quick.status_code == 200, f"Quick-fill login failed for {item['email']}: {r_quick.text}"
+        assert r_quick.json()["data"]["user"]["role"] == item["role"]
 
     # Wrong password -> 401
     assert client.post("/api/v1/auth/login", json={"email": "admin@echo.demo", "password": "wrong"}).status_code == 401
@@ -487,3 +493,68 @@ def test_ask_citations_timeline_decisions_dashboard_and_sources(seeded_app) -> N
     for ext_platform in ("gmail", "outlook", "teams", "drive", "onedrive", "sharepoint"):
         assert src_map[ext_platform]["status"] == "not_configured"
     assert src_map["upload"]["status"] == "connected"
+
+
+# ---------------------------------------------------------------- 9. Demo Seed Repair & Cross-Org Membership Regression
+def test_seed_repairs_corrupted_demo_passwords_roles_and_cross_org_memberships(seeded_app) -> None:
+    client, cfg = seeded_app
+    AUTH_RATE_LIMITER.reset()
+
+    demo_org_id = UUID("11111111-1111-4111-8111-111111111111")
+    expected_roles = {
+        "admin@echo.demo": "admin",
+        "analyst@echo.demo": "analyst",
+        "viewer@echo.demo": "viewer",
+    }
+
+    with session_scope(cfg) as db:
+        stray_org = Organization(name=f"Stray Org {uuid4().hex[:6]}")
+        db.add(stray_org)
+        db.flush()
+
+        for email in expected_roles:
+            user = db.scalar(select(User).where(User.email == email))
+            assert user is not None
+            # Deliberately corrupt password hash, deactivate user, flip role, and add duplicate cross-org membership
+            user.password_hash = hash_password("stale-wrong-old-password")
+            user.is_active = False
+            mem = db.scalar(
+                select(Membership).where(Membership.organization_id == demo_org_id, Membership.user_id == user.id)
+            )
+            assert mem is not None
+            mem.role = "viewer"
+            db.add(Membership(organization_id=stray_org.id, user_id=user.id, role="admin"))
+        db.flush()
+
+    # Before reseed, login with documented password must fail
+    r_before = client.post("/api/v1/auth/login", json={"email": "admin@echo.demo", "password": DEMO_PASSWORD})
+    assert r_before.status_code == 401
+
+    # Re-run idempotent seed -> repairs hashes, reactivates, restores roles, removes stray cross-org memberships
+    with session_scope(cfg) as db:
+        seed_demo(db, settings=cfg)
+
+    for email, expected_role in expected_roles.items():
+        AUTH_RATE_LIMITER.reset()
+        # Wrong password rejected
+        assert (
+            client.post("/api/v1/auth/login", json={"email": email, "password": "stale-wrong-old-password"}).status_code
+            == 401
+        )
+        # Documented password succeeds with exact role in demo org
+        r_ok = client.post("/api/v1/auth/login", json={"email": email, "password": DEMO_PASSWORD})
+        assert r_ok.status_code == 200, r_ok.text
+        data = r_ok.json()["data"]
+        assert data["user"]["role"] == expected_role
+
+        me = client.get("/api/v1/auth/me", headers=_headers(data["access_token"])).json()["data"]
+        assert me["organization"]["id"] == str(demo_org_id)
+
+        with session_scope(cfg) as db:
+            user = db.scalar(select(User).where(User.email == email))
+            assert user is not None
+            mems = db.scalars(select(Membership).where(Membership.user_id == user.id)).all()
+            assert len(mems) == 1
+            assert mems[0].organization_id == demo_org_id
+            assert mems[0].role == expected_role
+

@@ -22,7 +22,7 @@ export function LoginPage() {
 
   const [demoUsers, setDemoUsers] = useState<DemoUserOption[]>([]);
   const [demoNotice, setDemoNotice] = useState<string | null>(null);
-  const [demoLoading, setDemoLoading] = useState(true);
+  const [demoStatus, setDemoStatus] = useState<'loading' | 'available' | 'disabled' | 'unavailable'>('loading');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -31,16 +31,21 @@ export function LoginPage() {
       .then((res) => {
         setDemoUsers(res.items);
         setDemoNotice(res.notice);
+        setDemoStatus(res.items.length > 0 ? 'available' : 'unavailable');
       })
       .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         // 404 outside demo mode is expected
         if (err instanceof ApiError && err.status === 404) {
           setDemoUsers([]);
+          setDemoNotice(null);
+          setDemoStatus('disabled');
           return;
         }
         setDemoUsers([]);
-      })
-      .finally(() => setDemoLoading(false));
+        setDemoNotice(null);
+        setDemoStatus('unavailable');
+      });
 
     return () => controller.abort();
   }, []);
@@ -75,8 +80,10 @@ export function LoginPage() {
   };
 
   const applyDemoUser = (option: DemoUserOption) => {
-    setEmail(option.email);
-    setPassword(option.password_hint);
+    // Use exact API-advertised demo credentials (strip any trailing annotation defensively).
+    const exactPassword = option.password_hint.trim().split(/\s+/)[0] || '';
+    setEmail(option.email.trim());
+    setPassword(exactPassword);
     setFieldError(null);
     setSubmitError(null);
   };
@@ -107,22 +114,54 @@ export function LoginPage() {
 
         {/* Main sign-in card */}
         <div className="card-surface rounded-md p-6 sm:p-8 space-y-6">
-          <div className="rounded border border-ochre-border bg-ochre-bg px-3.5 py-2.5 flex items-start gap-2.5">
-            <ShieldAlert
-              className="mt-0.5 h-4 w-4 shrink-0 text-ochre-text"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-            <div className="text-xs leading-relaxed text-ochre-text">
-              <p className="font-semibold">
-                Demo Authentication — Local/Development Mode Only
-              </p>
-              <p className="mt-0.5 text-ochre-text/90">
-                {demoNotice ||
-                  'Uses seeded synthetic accounts for development and evaluation. Never use real production credentials.'}
-              </p>
+          {demoStatus === 'available' && (
+            <div className="rounded border border-ochre-border bg-ochre-bg px-3.5 py-2.5 flex items-start gap-2.5">
+              <ShieldAlert
+                className="mt-0.5 h-4 w-4 shrink-0 text-ochre-text"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+              <div className="text-xs leading-relaxed text-ochre-text">
+                <p className="font-semibold">
+                  Demo Authentication — Local/Development Mode Only
+                </p>
+                <p className="mt-0.5 text-ochre-text/90">
+                  {demoNotice ||
+                    'Uses seeded synthetic accounts for development and evaluation. Never use real production credentials.'}
+                </p>
+              </div>
             </div>
-          </div>
+          )}
+
+          {demoStatus === 'unavailable' && (
+            <div
+              role="status"
+              className="rounded border border-border-strong bg-recessed px-3.5 py-2.5 flex items-start gap-2.5"
+            >
+              <ShieldAlert
+                className="mt-0.5 h-4 w-4 shrink-0 text-ink-secondary"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+              <div className="text-xs leading-relaxed text-ink-secondary">
+                <p className="font-semibold text-ink">Demo accounts currently unavailable</p>
+                <p className="mt-0.5">
+                  Could not load seeded demo accounts from the API. Verify the backend is running
+                  and seeded before signing in.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {demoStatus === 'disabled' && (
+            <div
+              role="status"
+              className="rounded border border-border bg-recessed px-3.5 py-2.5 text-xs leading-relaxed text-ink-secondary"
+            >
+              Demo account directory is disabled by the server. Sign in with your configured account
+              credentials.
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div>
@@ -150,7 +189,7 @@ export function LoginPage() {
                 id="login-password"
                 name="password"
                 type="password"
-                autoComplete="current-password"
+                autoComplete={demoStatus === 'available' ? 'off' : 'current-password'}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -190,7 +229,7 @@ export function LoginPage() {
           </form>
 
           {/* Seeded Demo Users Quick-Fill */}
-          {!demoLoading && demoUsers.length > 0 && (
+          {demoStatus === 'available' && demoUsers.length > 0 && (
             <div className="border-t border-border pt-5 space-y-3">
               <div className="flex items-center gap-1.5 text-[11px] font-medium tracking-wider text-ink-muted uppercase">
                 <UserCheck className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
