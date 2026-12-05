@@ -107,30 +107,60 @@ def validate_adaption_model_id(model: str) -> tuple[str, Literal["stack", "hoste
 
 
 def _parse_structured_json_text(text: str) -> dict[str, Any]:
-    """Extract and validate the required JSON object from an LLM text response."""
+    """Extract a grounded-answer JSON object from plain, fenced, or prose-wrapped model output.
+
+    Adaption stacks may return a normal text response even when asked for JSON. We therefore
+    accept a strict JSON object first, then a single unambiguous JSON object embedded in prose,
+    and finally a safe plain-text answer. Plain text is treated as untrusted answer content:
+    it receives no model-authored citations and must be grounded by Echo's own citation
+    validation before it can be marked supported.
+    """
     cleaned = (text or "").strip()
     if not cleaned:
-        raise LLMMalformedResponseError("Model returned empty output text.")
-    if cleaned.startswith("```"):
-        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.S).strip()
+        raise LLMMalformedResponseError("Adaption returned empty output text.")
 
+    # Strip common Markdown fences without changing the response body.
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^\s*```(?:json|javascript|text)?\s*|\s*```\s*$", "", cleaned, flags=re.I | re.S).strip()
+
+    data: Any = None
     try:
         data = json.loads(cleaned)
-    except Exception:
-        # Attempt safe extraction of a single outer JSON object if wrapped by prose.
-        start = cleaned.find("{")
-        end = cleaned.rfind("}")
-        if start != -1 and end > start:
+    except (json.JSONDecodeError, TypeError):
+        # Only accept one complete JSON object. Do not guess across multiple brace groups.
+        decoder = json.JSONDecoder()
+        candidates: list[dict[str, Any]] = []
+        for match in re.finditer(r"\{", cleaned):
             try:
-                data = json.loads(cleaned[start : end + 1])
-            except Exception as exc:
-                raise LLMMalformedResponseError(f"Model returned non-JSON output: {exc}") from exc
-        else:
-            raise LLMMalformedResponseError("Model returned non-JSON output.") from None
+                obj, end = decoder.raw_decode(cleaned[match.start():])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict) and isinstance(obj.get("answer"), str):
+                candidates.append(obj)
+        if len(candidates) == 1:
+            data = candidates[0]
 
-    if not isinstance(data, dict) or not isinstance(data.get("answer"), str):
-        raise LLMMalformedResponseError("Model JSON missing required 'answer' string.")
-    return data
+    if isinstance(data, dict) and isinstance(data.get("answer"), str):
+        data.setdefault("confidence", "partial")
+        data.setdefault("insufficient_evidence", False)
+        data.setdefault("citations", [])
+        data.setdefault("follow_up_suggestions", [])
+        return data
+
+    # Some hosted stacks emit natural language despite an explicit JSON-only instruction.
+    # Do not fail the whole request: return the text as a claim with no citations. The
+    # orchestrator's existing citation validator will downgrade it to insufficient evidence
+    # unless Echo can independently attach valid source citations.
+    if cleaned:
+        return {
+            "answer": cleaned,
+            "confidence": "partial",
+            "insufficient_evidence": False,
+            "citations": [],
+            "follow_up_suggestions": [],
+        }
+
+    raise LLMMalformedResponseError("Adaption returned no usable text response.")
 
 
 def _extract_adaption_usage(response: Any) -> dict[str, int] | None:
@@ -355,9 +385,20 @@ class AdaptionProvider(LLMProvider):
     def _call_responses_api(self, *, instructions: str, grounded_prompt: str) -> RawLLMResponse:
         client = self._get_client()
 
+        # Adaption Inference Stacks may not honor strict JSON-only instructions consistently.
+        # Keep the response contract explicit in the request while retaining parser resilience.
+        structured_instructions = (
+            instructions.rstrip()
+            + "\\n\\nOUTPUT CONTRACT: Return exactly one JSON object and no Markdown or prose outside it. "
+            + "Required keys: answer (string), confidence (supported|partial|insufficient), "
+            + "insufficient_evidence (boolean), citations (array), follow_up_suggestions (array). "
+            + "Every citation must reference an exact supplied knowledge_id and document_id and contain "
+            + "an exact verbatim quote from the corresponding evidence. If evidence is insufficient, "
+            + "return an empty citations array and set insufficient_evidence=true."
+        )
         create_kwargs: dict[str, Any] = {
             "model": self._model,
-            "instructions": instructions,
+            "instructions": structured_instructions,
             "input": grounded_prompt,
             "temperature": 0.1,
             "max_output_tokens": self._max_output_tokens,
