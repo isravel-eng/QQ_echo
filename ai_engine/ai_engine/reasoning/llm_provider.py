@@ -401,7 +401,7 @@ class AdaptionProvider(LLMProvider):
         seen: set[int] = set()
         for raw_index in evidence_indices[:3]:
             # bool is a subclass of int in Python, so require the exact int type.
-            if type(raw_index) is not int or raw_index < 1 or raw_index > len(context):
+            if not isinstance(raw_index, int) or isinstance(raw_index, bool) or raw_index < 1 or raw_index > len(context):
                 continue
             if raw_index in seen:
                 continue
