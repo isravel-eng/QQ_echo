@@ -257,14 +257,16 @@ def test_adaption_error_handling_fallback_and_secret_redaction() -> None:
     with pytest.raises(LLMUnavailableError, match="stack/missing-stack"):
         bad_stack_provider.synthesize("test", ctx)
 
-    # 4. Malformed non-JSON output -> LLMMalformedResponseError -> fallback
-    bad_json_client = _FakeAdaptionClient(
-        responses_handler=lambda kw: SimpleNamespace(output_text="not json at all", error=None, usage=None, model="gemma-4-26b-a4b-it")
+    # 4. Empty Adaption output -> LLMMalformedResponseError -> explicit extractive fallback.
+    # Plain-text output is now intentionally accepted (covered by
+    # test_adaption_plain_text_output_is_accepted_but_not_trusted_as_cited).
+    empty_output_client = _FakeAdaptionClient(
+        responses_handler=lambda kw: SimpleNamespace(output_text="", error=None, usage=None, model="gemma-4-26b-a4b-it")
     )
-    bad_json_provider = AdaptionProvider(api_key=secret_key, model="gemma-4-26b-a4b-it", max_retries=0, client_override=bad_json_client)
+    empty_output_provider = AdaptionProvider(api_key=secret_key, model="gemma-4-26b-a4b-it", max_retries=0, client_override=empty_output_client)
     with pytest.raises(LLMMalformedResponseError):
-        bad_json_provider.synthesize("test", ctx)
-    ans_malformed = generate_answer("How was pool exhaustion resolved?", ctx, provider=bad_json_provider)
+        empty_output_provider.synthesize("test", ctx)
+    ans_malformed = generate_answer("How was pool exhaustion resolved?", ctx, provider=empty_output_provider)
     assert ans_malformed.provider.fallback_used is True
     assert "LLMMalformedResponseError" in (ans_malformed.provider.fallback_reason or "")
 
