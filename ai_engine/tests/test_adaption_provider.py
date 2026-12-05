@@ -220,6 +220,52 @@ def test_adaption_json_response_without_optional_fields_gets_safe_defaults() -> 
     assert raw.follow_up_suggestions == []
 
 
+def test_adaption_evidence_indices_are_resolved_to_exact_echo_citations() -> None:
+    """Adaption selects numbered authorized evidence; Echo builds exact IDs and source quotes."""
+    ctx = _sample_context()
+    answer_text = "Project Orion resolved pool exhaustion using PgBouncer transaction pooling and a SQLAlchemy pool size cap."
+    client = _FakeAdaptionClient(
+        responses_handler=lambda kwargs: SimpleNamespace(
+            output_text=json.dumps(
+                {
+                    "answer": answer_text,
+                    "confidence": "supported",
+                    "insufficient_evidence": False,
+                    "evidence_indices": [1, 99, True],
+                    "follow_up_suggestions": ["Compare the current pool configuration."],
+                }
+            ),
+            output=[],
+            error=None,
+            usage=SimpleNamespace(input_tokens=320, output_tokens=60, total_tokens=380),
+            model="gemma-4-26b-a4b-it",
+        )
+    )
+    provider = AdaptionProvider(
+        api_key="test-key",
+        model="stack/project-echo-memory",
+        client_override=client,
+    )
+
+    answer = generate_answer(
+        "How was the connection pool issue resolved?",
+        ctx,
+        provider=provider,
+    )
+
+    assert answer.provider.name == "adaption"
+    assert answer.provider.mode == "live"
+    assert answer.provider.fallback_used is False
+    assert answer.insufficient_evidence is False
+    assert len(answer.citations) == 1
+    citation = answer.citations[0]
+    assert citation.knowledge_id == ctx[0].knowledge_id
+    assert citation.document_id == ctx[0].document_id
+    assert citation.quote in ctx[0].content
+    assert "evidence_indices" in client.responses.calls[0]["instructions"]
+    assert client.responses.calls[0]["store"] is False
+
+
 def test_adaption_error_handling_fallback_and_secret_redaction() -> None:
     ctx = _sample_context()
     secret_key = "pt_live_super_secret_do_not_leak_123456"
