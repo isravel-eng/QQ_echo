@@ -536,6 +536,7 @@ def _run_evolution_and_discovery(
     for rel in evo.relationships:
         exists_rel = db.scalar(
             select(Relationship.id).where(
+                Relationship.organization_id == doc.organization_id,
                 Relationship.source_knowledge_id == rel.source_knowledge_id,
                 Relationship.target_knowledge_id == rel.target_knowledge_id,
                 Relationship.relationship_type == rel.relationship_type,
@@ -554,19 +555,32 @@ def _run_evolution_and_discovery(
                 )
             )
         if rel.relationship_type == "supersedes":
-            prev_ku = db.get(KnowledgeUnit, rel.previous_knowledge_id)
+            prev_ku = db.scalar(
+                select(KnowledgeUnit).where(
+                    KnowledgeUnit.id == rel.previous_knowledge_id,
+                    KnowledgeUnit.organization_id == doc.organization_id,
+                )
+            )
             if prev_ku is not None:
                 prev_ku.status = "superseded"
                 prev_ku.valid_to = primary_ku.event_date or datetime.now(timezone.utc)
                 primary_ku.supersedes_id = prev_ku.id
             if new_decision is not None:
-                prev_dec = db.scalar(select(Decision).where(Decision.knowledge_id == rel.previous_knowledge_id))
+                prev_dec = db.scalar(
+                    select(Decision).where(
+                        Decision.knowledge_id == rel.previous_knowledge_id,
+                        Decision.organization_id == doc.organization_id,
+                    )
+                )
                 if prev_dec is not None:
                     prev_dec.status = "superseded"
                     new_decision.supersedes_id = prev_dec.id
                     db.execute(
                         update(Event)
-                        .where(Event.knowledge_id == rel.previous_knowledge_id)
+                        .where(
+                            Event.knowledge_id == rel.previous_knowledge_id,
+                            Event.organization_id == doc.organization_id,
+                        )
                         .values(status="superseded")
                     )
     db.flush()
@@ -590,7 +604,8 @@ def _run_evolution_and_discovery(
         surfacing_cnt = int(
             db.scalar(
                 select(func.count(DiscoveryCandidateRecord.id)).where(
-                    DiscoveryCandidateRecord.candidate_knowledge_id == ku.id
+                    DiscoveryCandidateRecord.organization_id == doc.organization_id,
+                    DiscoveryCandidateRecord.candidate_knowledge_id == ku.id,
                 )
             )
             or 0
@@ -600,7 +615,10 @@ def _run_evolution_and_discovery(
             for e in db.scalars(
                 select(EntityRecord)
                 .join(KnowledgeEntity, KnowledgeEntity.entity_id == EntityRecord.id)
-                .where(KnowledgeEntity.knowledge_id == ku.id)
+                .where(
+                    KnowledgeEntity.knowledge_id == ku.id,
+                    EntityRecord.organization_id == doc.organization_id,
+                )
             ).all()
         ]
         meta = ku.metadata_json or {}
@@ -668,6 +686,7 @@ def _run_evolution_and_discovery(
     for cand in disc_res.candidates:
         exists_cand = db.scalar(
             select(DiscoveryCandidateRecord.id).where(
+                DiscoveryCandidateRecord.organization_id == doc.organization_id,
                 DiscoveryCandidateRecord.trigger_knowledge_id == primary_ku.id,
                 DiscoveryCandidateRecord.candidate_knowledge_id == cand.knowledge_id,
             )

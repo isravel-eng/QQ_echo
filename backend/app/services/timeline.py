@@ -106,7 +106,12 @@ def _serialize_decision(
     proj: Project | None,
     owner: User | None,
 ) -> dict[str, Any]:
-    superseded_by = db.scalar(select(Decision.id).where(Decision.supersedes_id == dec.id))
+    superseded_by = db.scalar(
+        select(Decision.id).where(
+            Decision.supersedes_id == dec.id,
+            Decision.organization_id == dec.organization_id,
+        )
+    )
     return {
         "decision_id": str(dec.id),
         "title": dec.title,
@@ -189,7 +194,12 @@ def get_decision_detail(db: Session, *, auth: AuthContext, decision_id: UUID) ->
         ).first()
         return _serialize_decision(db, *r) if r else None
 
-    sup_by = db.scalar(select(Decision.id).where(Decision.supersedes_id == dec.id))
+    sup_by = db.scalar(
+        select(Decision.id).where(
+            Decision.supersedes_id == dec.id,
+            Decision.organization_id == auth.organization_id,
+        )
+    )
     data["previous_decision"] = _load_linked(dec.supersedes_id)
     data["superseding_decision"] = _load_linked(sup_by)
     data["evidence"] = [

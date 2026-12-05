@@ -28,7 +28,12 @@ class PostgresByteaStorage(StorageProvider):
         data: bytes,
     ) -> StoredObject:
         digest = hashlib.sha256(data).hexdigest()
-        existing = db.scalar(select(DocumentBlob).where(DocumentBlob.document_id == document_id))
+        existing = db.scalar(
+            select(DocumentBlob).where(
+                DocumentBlob.document_id == document_id,
+                DocumentBlob.organization_id == organization_id,
+            )
+        )
         if existing is not None:
             existing.filename = filename
             existing.mime_type = mime_type

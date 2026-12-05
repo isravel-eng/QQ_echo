@@ -50,10 +50,18 @@ def get_knowledge(
     ents = db.scalars(
         select(EntityRecord)
         .join(KnowledgeEntity, KnowledgeEntity.entity_id == EntityRecord.id)
-        .where(KnowledgeEntity.knowledge_id == ku.id)
+        .where(
+            KnowledgeEntity.knowledge_id == ku.id,
+            EntityRecord.organization_id == auth.organization_id,
+        )
     ).all()
 
-    superseded_by = db.scalar(select(KnowledgeUnit.id).where(KnowledgeUnit.supersedes_id == ku.id))
+    superseded_by = db.scalar(
+        select(KnowledgeUnit.id).where(
+            KnowledgeUnit.supersedes_id == ku.id,
+            KnowledgeUnit.organization_id == auth.organization_id,
+        )
+    )
 
     # Build version chain (previous + current + next)
     chain_ids: list[UUID] = []
@@ -194,7 +202,13 @@ def get_document(
         raise AppError(404, "NOT_FOUND", "Document not found or access denied.")
     doc, src, proj = row
     ku_count = int(
-        db.scalar(select(func.count(KnowledgeUnit.id)).where(KnowledgeUnit.document_id == doc.id)) or 0
+        db.scalar(
+            select(func.count(KnowledgeUnit.id)).where(
+                KnowledgeUnit.document_id == doc.id,
+                KnowledgeUnit.organization_id == auth.organization_id,
+            )
+        )
+        or 0
     )
     return ok(
         {

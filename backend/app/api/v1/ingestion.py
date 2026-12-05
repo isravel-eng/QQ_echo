@@ -48,7 +48,15 @@ def _parse_cursor(cursor: str | None) -> int:
 def _serialize_job(db: Session, job: IngestionJob) -> dict[str, Any]:
     doc = db.get(SourceDocument, job.document_id) if job.document_id else None
     ku_count = (
-        int(db.scalar(select(func.count(KnowledgeUnit.id)).where(KnowledgeUnit.document_id == job.document_id)) or 0)
+        int(
+            db.scalar(
+                select(func.count(KnowledgeUnit.id)).where(
+                    KnowledgeUnit.document_id == job.document_id,
+                    KnowledgeUnit.organization_id == job.organization_id,
+                )
+            )
+            or 0
+        )
         if job.document_id
         else 0
     )
