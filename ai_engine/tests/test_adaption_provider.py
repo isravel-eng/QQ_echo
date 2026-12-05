@@ -163,6 +163,62 @@ def test_adaption_hosted_model_and_stack_invocation_parsing_citations_and_usage(
         assert req_stack["store"] is False
 
 
+
+def test_adaption_plain_text_output_is_accepted_but_not_trusted_as_cited() -> None:
+    """A Stack returning plain text must not trigger JSON parse failure or invent citations."""
+    ctx = _sample_context()
+    client = _FakeAdaptionClient(
+        responses_handler=lambda kwargs: SimpleNamespace(
+            output_text="Project Orion used PgBouncer transaction pooling to resolve connection pool exhaustion.",
+            output=[],
+            error=None,
+            usage=SimpleNamespace(input_tokens=120, output_tokens=24, total_tokens=144),
+            model="gemma-4-26b-a4b-it",
+        )
+    )
+    provider = AdaptionProvider(
+        api_key="test-key",
+        model="stack/project-echo-memory",
+        client_override=client,
+    )
+
+    raw = provider.synthesize("How was pool exhaustion resolved?", ctx)
+    assert raw.mode == "live"
+    assert raw.provider_name == "adaption"
+    assert raw.answer.startswith("Project Orion used PgBouncer")
+    assert raw.citations == []
+    assert raw.confidence == "partial"
+
+    # No model-generated citation means the orchestrator must not claim this is supported.
+    answer = generate_answer("How was pool exhaustion resolved?", ctx, provider=provider)
+    assert answer.provider.mode == "mock" or answer.provider.fallback_used is False
+    assert answer.insufficient_evidence is True
+    assert answer.confidence == "insufficient"
+    assert answer.citations == []
+    assert "all_citations_rejected_downgraded_to_insufficient" in answer.warnings
+
+
+def test_adaption_json_response_without_optional_fields_gets_safe_defaults() -> None:
+    """Accept a minimal valid JSON object and supply safe optional field defaults."""
+    client = _FakeAdaptionClient(
+        responses_handler=lambda kwargs: SimpleNamespace(
+            output_text=json.dumps({"answer": "The evidence does not establish a resolution."}),
+            output=[],
+            error=None,
+            usage=None,
+            model="gemma-4-26b-a4b-it",
+        )
+    )
+    provider = AdaptionProvider(api_key="test-key", model="gemma-4-26b-a4b-it", client_override=client)
+    raw = provider.synthesize("What happened?", _sample_context())
+
+    assert raw.answer == "The evidence does not establish a resolution."
+    assert raw.confidence == "partial"
+    assert raw.insufficient_evidence is False
+    assert raw.citations == []
+    assert raw.follow_up_suggestions == []
+
+
 def test_adaption_error_handling_fallback_and_secret_redaction() -> None:
     ctx = _sample_context()
     secret_key = "pt_live_super_secret_do_not_leak_123456"
