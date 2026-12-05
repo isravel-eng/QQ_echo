@@ -29,7 +29,7 @@ The generated OpenAPI document (`docs/contracts/openapi.yaml`, produced by `back
 ### Auth
 - `POST /auth/login` `{email,password}` -> `{access_token, token_type:"bearer", expires_in, user}` (demo only)
 - `GET /auth/demo-users` -> `{items:[{email,name,role,password_hint}], notice}` (404 outside demo mode)
-- `GET /auth/me` -> `{user:{id,email,name,role}, organization:{id,name}, mode:{auth_mode,demo_mode,llm_provider,llm_live,llm_model,embedding_provider,embedding_model,embedding_dimension}}`
+- `GET /auth/me` -> `{user:{id,email,name,role}, organization:{id,name}, mode:{auth_mode,demo_mode,llm_provider,llm_live,llm_model,llm_target_type,adaption_github_connector_enabled,adaption_mcp_oauth_enabled,embedding_provider,embedding_model,embedding_dimension}}`
 - `GET /auth/permissions` -> `{role, permissions:[string]}`
 
 ### Reference
@@ -58,14 +58,18 @@ The generated OpenAPI document (`docs/contracts/openapi.yaml`, produced by `back
 
 ### Search / Ask
 - `POST /search` `{query, filters:{project_ids,source_types,knowledge_types,date_from,date_to}, limit, cursor}` -> `{results:[{knowledge_id,document_id,title,project,content_snippet,similarity_score,score_components:{semantic_similarity,keyword_score,entity_overlap,relationship_score,rrf_score},source:{document_id,document_title,page,section},event_date,knowledge_type}], next_cursor}`
-- `POST /ask` `{conversation_id, question, filters:{project_ids,date_from,date_to}}` -> `{conversation_id, message_id, answer, confidence, insufficient_evidence, citations:[{knowledge_id,document_id,title,page,section,snippet,project,event_date}], follow_up_suggestions:[string], provider:{name,mode:"mock"|"live",model,note}}`
+- `POST /ask` `{conversation_id, question, filters:{project_ids,date_from,date_to}}` -> `{conversation_id, message_id, answer, confidence, insufficient_evidence, citations:[{knowledge_id,document_id,title,page,section,snippet,project,event_date}], follow_up_suggestions:[string], provider:{name,mode:"mock"|"live",model,target_type,note,fallback_used,fallback_reason,usage}}` (`503 LLM_CONFIGURATION_ERROR` if `LLM_PROVIDER=adaption` is missing credentials/model)
 - `GET /conversations/{id}` -> `{conversation_id, messages:[{id,role,content,citations,created_at}]}`
 
 ### Timeline / decisions / dashboard / audit
 - `GET /timeline?project_id=&from=&to=&event_type=&limit=&cursor=` -> `{items:[{event_id,title,event_type,project_id,project,event_date,created_at,status,knowledge_id,source_document_id,relationship:null|{relationship_type,related_knowledge_id,rationale,requires_human_review}}], next_cursor}`
 - `GET /decisions?status=&project_id=&limit=&cursor=` -> `{items:[Decision], next_cursor}`; `Decision` = `{decision_id,title,statement,rationale,decision_date,status,owner:null|{id,name},project_id,project,knowledge_id,supersedes_id,superseded_by_id}`
 - `GET /decisions/{id}` -> `Decision & {previous_decision:null|Decision, superseding_decision:null|Decision, evidence:[{knowledge_id,document_id,title,snippet}], conflicts:[{relationship_type,other_decision_id,other_title,explanation,requires_human_review}]}`
-- `GET /dashboard/summary?project_id=&source_type=&date_from=&date_to=` -> `{documents_processed,knowledge_units,discoveries_pending,active_sources,ingestion_status:{queued,processing,completed,failed,skipped},recent_activity:[{type,title,at,resource_type,resource_id}],anomalies:[{project_id,project,severity,anomaly_score,reason_codes,method,model_version,created_at}],generated_at}`
+- `GET /dashboard/summary?project_id=&source_type=&date_from=&date_to=` -> `{documents_processed,knowledge_units,discoveries_pending,active_sources,ingestion_status:{queued,processing,completed,failed,skipped},recent_activity:[{type,title,at,resource_type,resource_id}],anomalies:[{anomaly_id,project_id,project,is_anomaly,severity,anomaly_score,primary_predictor,calibrated_percentile,raw_anomaly_score,raw_threshold,percentile_threshold,feature_window,window_start,window_end,baseline_status,model_status,model_unavailable_reason,training_data_type,input_features,rules_baseline:{is_anomaly,score,severity,reason_codes,model_version,baseline_status}|null,reason_codes,method,model_version,requires_human_review,review_status,score_note,related_documents:[{document_id,knowledge_id,title,knowledge_type,event_date}],llm_explanation:object|null,created_at}],generated_at}` (`calibrated_percentile` is an empirical anomaly percentile vs. held-out normal scores, NOT a probability; `related_documents` and `llm_explanation` are strictly filtered by SQL document ACL; no model file paths, OAuth tokens, or raw embeddings are exposed)
+- `POST /dashboard/anomalies/{anomaly_id}/explain` -> `{anomaly_id,project_id,summary,confidence,insufficient_evidence,citations,follow_up_suggestions,provider,warnings,immutable_prediction_note,generated_at}` (read-only LLM explanation; never alters Isolation Forest prediction fields)
+- `GET /integrations/adaption/status?verify_live=false` -> non-secret Adaption LLM, Stack, GitHub connector, and MCP OAuth status
+- `POST /integrations/github/inspect` `{question}` -> read-only GitHub inspection via Adaption's existing managed GitHub OAuth connector (`allowed_tools={read_only:true}`; destructive intents rejected `422`)
+- `GET /integrations/adaption-mcp/status`, `POST /integrations/adaption-mcp/authorize`, `GET /integrations/adaption-mcp/callback`, `POST /integrations/adaption-mcp/revoke` -> optional direct Adaption MCP OAuth 2.1 + PKCE S256 endpoints (disabled `403` by default when `ADAPTION_MCP_OAUTH_ENABLED=false`; never return raw tokens)
 - `GET /audit-logs?limit=&cursor=` (admin) -> `{items:[{id,actor_id,actor_email,action,resource_type,resource_id,outcome,created_at,metadata}], next_cursor}`
 
 ### Health (no envelope)

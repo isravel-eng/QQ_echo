@@ -8,13 +8,13 @@ from pathlib import Path
 from ai_engine.config import EngineSettings
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
+_ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=str(_ROOT_ENV) if _ROOT_ENV.exists() else None,
-        env_file_encoding="utf-8",
+        env_file_encoding="utf-8-sig",
         extra="ignore",
     )
 
@@ -44,6 +44,15 @@ class Settings(BaseSettings):
     embedding_batch_size: int = 8
 
     llm_provider: str = "mock"
+    adaption_api_key: str = ""
+    adaption_model: str = ""
+    adaption_github_connector_enabled: bool = True
+    adaption_mcp_oauth_enabled: bool = False
+    adaption_mcp_server_url: str = "https://api.prod.adaptionlabs.ai/api/v1/mcp"
+    adaption_mcp_client_id: str = ""
+    adaption_mcp_client_secret: str = ""
+    adaption_mcp_redirect_uri: str = "http://localhost:8000/api/v1/integrations/adaption-mcp/callback"
+    adaption_mcp_token_encryption_key: str = ""
     gemini_api_key: str = ""
     gemini_model: str = ""
     llm_timeout_seconds: float = 20.0
@@ -56,6 +65,8 @@ class Settings(BaseSettings):
 
     discovery_min_relevance: float = 0.35
     discovery_top_k: int = 5
+
+    echo_anomaly_model_path: str = ""
 
     log_level: str = "INFO"
 
@@ -83,12 +94,18 @@ class Settings(BaseSettings):
             embedding_dimension=self.embedding_dimension,
             embedding_batch_size=self.embedding_batch_size,
             llm_provider=self.llm_provider,
+            adaption_api_key=self.adaption_api_key,
+            adaption_model=self.adaption_model,
+            adaption_github_connector_enabled=self.adaption_github_connector_enabled,
+            adaption_mcp_oauth_enabled=self.adaption_mcp_oauth_enabled,
+            adaption_mcp_server_url=self.adaption_mcp_server_url,
             gemini_api_key=self.gemini_api_key,
             gemini_model=self.gemini_model,
             llm_timeout_seconds=self.llm_timeout_seconds,
             llm_max_output_tokens=self.llm_max_output_tokens,
             discovery_min_relevance=self.discovery_min_relevance,
             discovery_top_k=self.discovery_top_k,
+            anomaly_model_path=self.echo_anomaly_model_path,
         )
 
 

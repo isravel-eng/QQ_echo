@@ -6,6 +6,7 @@ import type {
   AuthMeResponse,
   AuthPermissionsResponse,
   ConversationResponse,
+  DashboardAnomalyExplanation,
   DashboardSummary,
   DecisionDetail,
   DecisionItem,
@@ -502,6 +503,13 @@ export const api = {
       date_to: params?.date_to,
     });
     return apiRequest<DashboardSummary>(`/dashboard/summary${qs}`, { signal });
+  },
+
+  explainAnomaly(anomalyId: string, signal?: AbortSignal) {
+    return apiRequest<DashboardAnomalyExplanation>(
+      `/dashboard/anomalies/${encodeURIComponent(anomalyId)}/explain`,
+      { method: 'POST', signal },
+    );
   },
 
   getAuditLogs(params?: { limit?: number; cursor?: string | null }, signal?: AbortSignal) {

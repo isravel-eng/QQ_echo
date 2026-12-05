@@ -30,6 +30,12 @@ export function formatScore(score: number | null | undefined): string {
   return score.toFixed(2);
 }
 
+export function formatPercentile(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—';
+  const pct = value * 100;
+  return `${pct.toFixed(1)}th pct`;
+}
+
 export function formatLabel(raw: string | null | undefined): string {
   if (!raw) return 'Unknown';
   return raw

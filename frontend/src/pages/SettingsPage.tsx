@@ -91,11 +91,28 @@ export function SettingsPage() {
               </div>
               <div>
                 <dt className="text-[11px] text-ink-muted">LLM provider</dt>
-                <dd className="mt-0.5 font-medium text-ink">{mode.llm_provider}</dd>
+                <dd className="mt-0.5 font-medium text-ink">
+                  {mode.llm_provider.toUpperCase()}
+                  {mode.llm_target_type ? ` (${formatLabel(mode.llm_target_type)})` : ''}
+                </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-ink-muted">LLM model</dt>
-                <dd className="mt-0.5 font-mono text-[11px] text-ink">{mode.llm_model}</dd>
+                <dt className="text-[11px] text-ink-muted">LLM model / Stack</dt>
+                <dd className="mt-0.5 font-mono text-[11px] text-ink">{mode.llm_model ?? 'None (Mock)'}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-ink-muted">GitHub OAuth connector</dt>
+                <dd className="mt-0.5 font-medium text-ink">
+                  {mode.adaption_github_connector_enabled
+                    ? 'Adaption-managed OAuth (read-only)'
+                    : 'Disabled'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-ink-muted">Direct MCP OAuth 2.1</dt>
+                <dd className="mt-0.5 font-medium text-ink">
+                  {mode.adaption_mcp_oauth_enabled ? 'Enabled (Opt-in)' : 'Disabled by default'}
+                </dd>
               </div>
               <div>
                 <dt className="text-[11px] text-ink-muted">Embedding provider</dt>

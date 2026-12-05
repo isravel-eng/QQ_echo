@@ -9,12 +9,13 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from backend.app.config import Settings, get_settings
 from backend.app.database.models import AuditLog, Project, Source, User
 from backend.app.database.session import get_db
 from backend.app.envelope import AppError, fmt_dt, ok
 from backend.app.integrations.connectors import ensure_default_sources, source_doc_counts
 from backend.app.security import AuthContext, get_current_user, require_permission
-from backend.app.services.dashboard import get_dashboard_summary
+from backend.app.services.dashboard import explain_project_anomaly, get_dashboard_summary
 
 router = APIRouter(tags=["dashboard"])
 
@@ -47,6 +48,23 @@ def dashboard_summary(
             source_type=source_type,
             date_from=_parse_dt(date_from),
             date_to=_parse_dt(date_to),
+        )
+    )
+
+
+@router.post("/dashboard/anomalies/{anomaly_id}/explain")
+def explain_anomaly_endpoint(
+    anomaly_id: UUID,
+    auth: AuthContext = Depends(require_permission("dashboard:read")),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    return ok(
+        explain_project_anomaly(
+            db,
+            auth=auth,
+            anomaly_id=anomaly_id,
+            settings=settings,
         )
     )
 

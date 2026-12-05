@@ -19,6 +19,8 @@ htmlcov/
 .cache/
 models_cache/
 fastembed_cache/
+*.joblib
+ai_engine/models/anomaly/*.joblib
 
 # Node
 node_modules/

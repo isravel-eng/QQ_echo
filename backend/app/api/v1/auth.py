@@ -121,7 +121,24 @@ def get_me(
     auth: AuthContext = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ):
-    llm_live = bool(settings.llm_provider == "gemini" and settings.gemini_api_key and settings.gemini_model)
+    provider = (settings.llm_provider or "mock").strip().lower()
+    if provider == "adaption":
+        model_val = (settings.adaption_model or "").strip() or None
+        llm_live = bool(settings.adaption_api_key and model_val)
+        target_type = (
+            "stack"
+            if (model_val and (model_val.startswith("stack:") or model_val.startswith("stack/")))
+            else ("hosted_model" if model_val else None)
+        )
+    elif provider == "gemini":
+        model_val = (settings.gemini_model or "").strip() or None
+        llm_live = bool(settings.gemini_api_key and model_val)
+        target_type = "hosted_model" if llm_live else None
+    else:
+        model_val = None
+        llm_live = False
+        target_type = "mock"
+
     return ok(
         {
             "user": {
@@ -137,9 +154,12 @@ def get_me(
             "mode": {
                 "auth_mode": settings.auth_mode,
                 "demo_mode": settings.demo_mode,
-                "llm_provider": settings.llm_provider,
+                "llm_provider": provider,
                 "llm_live": llm_live,
-                "llm_model": settings.gemini_model if llm_live else None,
+                "llm_model": model_val if llm_live else None,
+                "llm_target_type": target_type,
+                "adaption_github_connector_enabled": bool(settings.adaption_github_connector_enabled),
+                "adaption_mcp_oauth_enabled": bool(settings.adaption_mcp_oauth_enabled),
                 "embedding_provider": settings.embedding_provider,
                 "embedding_model": settings.embedding_model,
                 "embedding_dimension": settings.embedding_dimension,

@@ -399,9 +399,35 @@ def test_supersede_versus_contradict() -> None:
 
 
 # ---------------------------------------------------------------- 5. Anomaly Detection
-def test_anomaly_rules_baseline_and_experimental_iforest() -> None:
+def test_anomaly_primary_isolation_forest_and_insufficient_history() -> None:
+    from ai_engine.anomaly import DEFAULT_ANOMALY_MODEL_DIR, DEFAULT_ANOMALY_MODEL_FILENAME
+
     org_id, proj_id = uuid4(), uuid4()
-    sparse_spike = detect_anomaly(
+    no_history = detect_anomaly(
+        AnomalyInput(
+            organization_id=org_id,
+            project_id=proj_id,
+            window_days=30,
+            features=AnomalyFeatures(
+                incident_count=5,
+                previous_incident_average=None,
+                repeated_issue_ratio=0.7,
+                unresolved_incidents=3,
+                decision_reversal_count=0,
+            ),
+        )
+    )
+    assert no_history.baseline_status == "insufficient_history"
+    assert no_history.model_status == "skipped_insufficient_history"
+    assert no_history.primary_predictor == "rules_baseline"
+    assert no_history.method == "rules_baseline"
+    assert no_history.calibrated_percentile is None
+    assert no_history.raw_anomaly_score is None
+    assert no_history.rules_baseline is not None
+    assert "high_repeated_issue_ratio" in no_history.reason_codes
+
+    model_file = DEFAULT_ANOMALY_MODEL_DIR / DEFAULT_ANOMALY_MODEL_FILENAME
+    primary_spike = detect_anomaly(
         AnomalyInput(
             organization_id=org_id,
             project_id=proj_id,
@@ -415,32 +441,22 @@ def test_anomaly_rules_baseline_and_experimental_iforest() -> None:
             ),
         )
     )
-    assert sparse_spike.is_anomaly is True
-    assert sparse_spike.severity == "high"
-    assert "incident_frequency_spike" in sparse_spike.reason_codes
-    assert sparse_spike.experimental["status"] == "skipped_insufficient_history"
-
-    normal_history = [
-        AnomalyFeatures(incident_count=2, previous_incident_average=2.0, repeated_issue_ratio=0.1, unresolved_incidents=0, decision_reversal_count=0)
-        for _ in range(10)
-    ]
-    with_hist = detect_anomaly(
-        AnomalyInput(
-            organization_id=org_id,
-            project_id=proj_id,
-            window_days=30,
-            features=AnomalyFeatures(
-                incident_count=14,
-                previous_incident_average=2.0,
-                repeated_issue_ratio=0.7,
-                unresolved_incidents=6,
-                decision_reversal_count=3,
-            ),
-            history=normal_history,
-        )
-    )
-    assert with_hist.experimental["status"] == "experimental"
-    assert with_hist.experimental["is_outlier"] is True
+    assert primary_spike.is_anomaly is True
+    assert primary_spike.severity == "high"
+    assert primary_spike.rules_baseline is not None and primary_spike.rules_baseline.is_anomaly is True
+    assert "incident_frequency_spike" in primary_spike.reason_codes
+    if model_file.is_file():
+        assert primary_spike.primary_predictor == "isolation_forest"
+        assert primary_spike.method == "isolation_forest_primary"
+        assert primary_spike.model_version == "echo-isolation-forest-synthetic-v1.0.0"
+        assert primary_spike.model_status == "loaded"
+        assert primary_spike.calibrated_percentile is not None and primary_spike.calibrated_percentile >= 0.97
+        assert primary_spike.raw_anomaly_score is not None and primary_spike.raw_threshold is not None
+        assert primary_spike.raw_anomaly_score >= primary_spike.raw_threshold
+        assert "isolation_forest_threshold_exceeded" in primary_spike.reason_codes
+    else:
+        assert primary_spike.method == "rules_baseline_fallback"
+        assert primary_spike.model_status == "unavailable"
 
 
 # ---------------------------------------------------------------- 6. Grounded Answer, Fallback, Citation Validation & Prompt Injection

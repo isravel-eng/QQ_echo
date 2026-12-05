@@ -1,9 +1,17 @@
-"""LLMProvider abstraction: deterministic MockLLMProvider + optional GeminiDeveloperAPIProvider.
+"""LLMProvider abstraction: mandatory AdaptionProvider + backward-compatible Mock & Gemini providers.
 
-- Uses Google's Gemini Developer API (AI Studio) via `google-genai`, NOT Vertex AI / GCP billing.
-- Default is `MockLLMProvider` (`LLM_PROVIDER=mock`), clearly marked `mode="mock"` in every response.
-- Never hardcodes an unverified Gemini model ID; requires `GEMINI_MODEL` to be configured or selected
-  from `list_available_gemini_models()`.
+- `AdaptionProvider` (`LLM_PROVIDER=adaption`) is Project Echo's mandatory live inference provider,
+  calling the official Adaption Labs Python SDK (`from adaption import Adaption`) Responses API
+  (`client.responses.create(..., store=False)`) with hosted models or active Inference Stacks
+  (`stack:<slug>` / `stack/<slug>`).
+- Authentication separation: `AdaptionProvider` uses ONLY `ADAPTION_API_KEY`. It NEVER accepts or
+  sends MCP OAuth tokens to the Responses API, and never requests/stores GitHub tokens directly.
+- When `LLM_PROVIDER=adaption` is selected, missing `ADAPTION_API_KEY` or missing/invalid
+  `ADAPTION_MODEL` raises `LLMConfigurationError` explicitly — never silently returning
+  `MockLLMProvider`.
+- `MockLLMProvider` (`LLM_PROVIDER=mock`) remains for automated tests and explicitly configured
+  offline development; `GeminiDeveloperAPIProvider` (`LLM_PROVIDER=gemini`) remains for backward
+  compatibility.
 """
 
 from __future__ import annotations
@@ -13,10 +21,11 @@ import re
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from ai_engine.config import EngineSettings, get_settings
 from ai_engine.exceptions import (
+    LLMConfigurationError,
     LLMMalformedResponseError,
     LLMQuotaError,
     LLMTimeoutError,
@@ -25,6 +34,9 @@ from ai_engine.exceptions import (
 from ai_engine.reasoning.prompts import SYSTEM_PROMPT, build_grounded_prompt, strip_injection_sentences
 from ai_engine.retrieval.keyword import tokenize
 from ai_engine.schemas.contracts import ContextItem, ConversationState
+
+_STACK_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_HOSTED_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 
 
 @dataclass
@@ -37,6 +49,7 @@ class RawLLMResponse:
     provider_name: str
     mode: str  # "mock" | "live"
     model: str | None = None
+    target_type: Literal["stack", "hosted_model", "mock"] | None = None
     note: str | None = None
     usage: dict[str, int] | None = None
 
@@ -53,6 +66,89 @@ class LLMProvider(ABC):
         conversation_state: ConversationState | None = None,
     ) -> RawLLMResponse:
         ...
+
+    def synthesize_prompt(
+        self,
+        *,
+        instructions: str,
+        grounded_prompt: str,
+        question: str,
+        context: list[ContextItem],
+    ) -> RawLLMResponse:
+        """Synthesize using explicit system instructions and grounded prompt (defaults to synthesize())."""
+        return self.synthesize(question, context)
+
+
+def validate_adaption_model_id(model: str) -> tuple[str, Literal["stack", "hosted_model"]]:
+    """Validate an Adaption hosted model ID or Inference Stack identifier (`stack:<slug>` or `stack/<slug>`)."""
+    cleaned = (model or "").strip()
+    if not cleaned:
+        raise LLMConfigurationError(
+            "ADAPTION_MODEL is required when LLM_PROVIDER=adaption. "
+            "Configure a verified hosted model ID or active stack (`stack:<slug>` or `stack/<slug>`)."
+        )
+    if any(ch.isspace() for ch in cleaned):
+        raise LLMConfigurationError(
+            f"ADAPTION_MODEL contains whitespace ('{cleaned}'); configure an exact model ID or stack slug."
+        )
+    if cleaned.startswith("stack:") or cleaned.startswith("stack/"):
+        slug = cleaned[6:]
+        if not slug or not _STACK_SLUG_RE.fullmatch(slug):
+            raise LLMConfigurationError(
+                f"Invalid Adaption Inference Stack identifier '{cleaned}'. "
+                "Expected 'stack:<slug>' or 'stack/<slug>' with a valid non-empty slug."
+            )
+        return cleaned, "stack"
+    if not _HOSTED_MODEL_RE.fullmatch(cleaned):
+        raise LLMConfigurationError(
+            f"Invalid Adaption hosted model identifier '{cleaned}'."
+        )
+    return cleaned, "hosted_model"
+
+
+def _parse_structured_json_text(text: str) -> dict[str, Any]:
+    """Extract and validate the required JSON object from an LLM text response."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        raise LLMMalformedResponseError("Model returned empty output text.")
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.S).strip()
+
+    try:
+        data = json.loads(cleaned)
+    except Exception:
+        # Attempt safe extraction of a single outer JSON object if wrapped by prose.
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end > start:
+            try:
+                data = json.loads(cleaned[start : end + 1])
+            except Exception as exc:
+                raise LLMMalformedResponseError(f"Model returned non-JSON output: {exc}") from exc
+        else:
+            raise LLMMalformedResponseError("Model returned non-JSON output.") from None
+
+    if not isinstance(data, dict) or not isinstance(data.get("answer"), str):
+        raise LLMMalformedResponseError("Model JSON missing required 'answer' string.")
+    return data
+
+
+def _extract_adaption_usage(response: Any) -> dict[str, int] | None:
+    usage_obj = getattr(response, "usage", None)
+    if usage_obj is None:
+        return None
+    out: dict[str, int] = {}
+    in_tok = getattr(usage_obj, "input_tokens", None)
+    out_tok = getattr(usage_obj, "output_tokens", None)
+    tot_tok = getattr(usage_obj, "total_tokens", None)
+    if in_tok is not None:
+        out["input_tokens"] = int(in_tok)
+        out["prompt_tokens"] = int(in_tok)
+    if out_tok is not None:
+        out["output_tokens"] = int(out_tok)
+    if tot_tok is not None:
+        out["total_tokens"] = int(tot_tok)
+    return out or None
 
 
 def _best_quote(question: str, content: str, max_len: int = 260) -> str:
@@ -96,6 +192,7 @@ def build_extractive_response(
             provider_name=provider_name,
             mode="mock",
             model=None,
+            target_type="mock",
             note=note,
         )
 
@@ -129,6 +226,7 @@ def build_extractive_response(
             provider_name=provider_name,
             mode="mock",
             model=None,
+            target_type="mock",
             note=note,
         )
 
@@ -171,6 +269,7 @@ def build_extractive_response(
         provider_name=provider_name,
         mode="mock",
         model=None,
+        target_type="mock",
         note=note,
     )
 
@@ -189,7 +288,189 @@ class MockLLMProvider(LLMProvider):
             question,
             context,
             provider_name=self.name,
-            note="Mock/extractive mode active (LLM_PROVIDER=mock). Live Gemini reasoning is disabled.",
+            note="Mock/extractive mode active (LLM_PROVIDER=mock). Live LLM reasoning is disabled.",
+        )
+
+
+class AdaptionProvider(LLMProvider):
+    """Mandatory live Adaption Labs LLM provider using the official Responses API.
+
+    Authenticates strictly with `ADAPTION_API_KEY` (never with MCP OAuth tokens).
+    Supports both hosted model IDs (e.g. `gemma-4-26b-a4b-it`) and active Inference Stacks
+    (`stack:<slug>` or `stack/<slug>`).
+    """
+
+    name = "adaption"
+    mode = "live"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        *,
+        timeout_seconds: float = 20.0,
+        max_output_tokens: int = 600,
+        max_retries: int = 1,
+        client_override: Any | None = None,
+    ) -> None:
+        cleaned_key = (api_key or "").strip()
+        if not cleaned_key:
+            raise LLMConfigurationError(
+                "ADAPTION_API_KEY is required when LLM_PROVIDER=adaption. "
+                "Set ADAPTION_API_KEY in the server environment (never via VITE_*)."
+            )
+        validated_model, target_type = validate_adaption_model_id(model)
+
+        self._api_key = cleaned_key
+        self._model = validated_model
+        self._target_type: Literal["stack", "hosted_model"] = target_type
+        self._timeout = float(timeout_seconds)
+        self._max_output_tokens = int(max_output_tokens)
+        self._max_retries = max(0, int(max_retries))
+        self._client_override = client_override
+
+    @property
+    def model(self) -> str:
+        return self._model
+
+    @property
+    def target_type(self) -> Literal["stack", "hosted_model"]:
+        return self._target_type
+
+    @property
+    def is_stack(self) -> bool:
+        return self._target_type == "stack"
+
+    def _get_client(self) -> Any:
+        if self._client_override is not None:
+            return self._client_override
+        try:
+            from adaption import Adaption
+        except ImportError as exc:
+            raise LLMUnavailableError(
+                "Official 'adaption' SDK is not installed. Install with: pip install adaption"
+            ) from exc
+        return Adaption(api_key=self._api_key, timeout=self._timeout, max_retries=0)
+
+    def _call_responses_api(self, *, instructions: str, grounded_prompt: str) -> RawLLMResponse:
+        client = self._get_client()
+
+        create_kwargs: dict[str, Any] = {
+            "model": self._model,
+            "instructions": instructions,
+            "input": grounded_prompt,
+            "temperature": 0.1,
+            "max_output_tokens": self._max_output_tokens,
+            "store": False,
+        }
+        # For internal PostgreSQL-grounded Q&A on an Inference Stack, pass tools=[] so Adaption
+        # keeps latency low and never replaces Echo's authoritative database citations.
+        # GitHub read-only connector calls use `inspect_github_readonly()` explicitly.
+        if self.is_stack:
+            create_kwargs["tools"] = []
+
+        last_exc: Exception | None = None
+        for attempt in range(self._max_retries + 1):
+            try:
+                response = client.responses.create(**create_kwargs)
+                return self._parse_response(response)
+            except LLMMalformedResponseError:
+                raise
+            except TimeoutError as exc:
+                last_exc = LLMTimeoutError(f"Adaption Responses API timed out: {exc}")
+            except Exception as exc:
+                exc_name = type(exc).__name__.lower()
+                msg = str(exc)
+                # Ensure API key can never leak into error strings.
+                safe_msg = msg.replace(self._api_key, "[REDACTED]")
+                msg_low = safe_msg.lower()
+                status_code = getattr(exc, "status_code", None)
+
+                if status_code == 429 or "ratelimit" in exc_name or "429" in msg_low or "quota" in msg_low:
+                    raise LLMQuotaError(f"Adaption API quota or rate limit reached: {safe_msg}") from exc
+                if "timeout" in exc_name or "timeout" in msg_low or "deadline" in msg_low:
+                    last_exc = LLMTimeoutError(f"Adaption Responses API timed out: {safe_msg}")
+                elif status_code in {401, 403} or "authentication" in exc_name or "permission" in exc_name:
+                    raise LLMUnavailableError(
+                        f"Adaption API authentication/authorization failed (status={status_code}): {safe_msg}"
+                    ) from exc
+                elif status_code in {400, 404, 422} or "notfound" in exc_name or "badrequest" in exc_name:
+                    raise LLMUnavailableError(
+                        f"Adaption model or Inference Stack '{self._model}' rejected request "
+                        f"(status={status_code}): {safe_msg}"
+                    ) from exc
+                elif (
+                    (isinstance(status_code, int) and status_code >= 500)
+                    or "connection" in exc_name
+                    or "internalserver" in exc_name
+                    or any(tok in msg_low for tok in ("500", "502", "503", "504", "unavailable", "connection"))
+                ):
+                    last_exc = LLMUnavailableError(f"Transient Adaption API error: {safe_msg}")
+                else:
+                    raise LLMUnavailableError(f"Adaption Responses API error: {safe_msg}") from exc
+
+            if attempt < self._max_retries:
+                time.sleep(0.5 * (attempt + 1))
+
+        assert last_exc is not None
+        raise last_exc
+
+    def synthesize(
+        self,
+        question: str,
+        context: list[ContextItem],
+        conversation_state: ConversationState | None = None,
+    ) -> RawLLMResponse:
+        prompt = build_grounded_prompt(question, context, conversation_state)
+        return self._call_responses_api(instructions=SYSTEM_PROMPT, grounded_prompt=prompt)
+
+    def synthesize_prompt(
+        self,
+        *,
+        instructions: str,
+        grounded_prompt: str,
+        question: str,
+        context: list[ContextItem],
+    ) -> RawLLMResponse:
+        return self._call_responses_api(instructions=instructions, grounded_prompt=grounded_prompt)
+
+    def _parse_response(self, response: Any) -> RawLLMResponse:
+        resp_error = getattr(response, "error", None)
+        if resp_error is not None:
+            raise LLMUnavailableError(f"Adaption response reported error: {resp_error}")
+
+        output_text = getattr(response, "output_text", None)
+        if not isinstance(output_text, str):
+            output_text = ""
+        data = _parse_structured_json_text(output_text)
+        usage = _extract_adaption_usage(response)
+        resolved_model = getattr(response, "model", None)
+
+        conf = str(data.get("confidence", "partial")).lower()
+        if conf not in {"supported", "partial", "insufficient"}:
+            conf = "partial"
+
+        target_desc = (
+            f"Adaption Inference Stack ({self._model}"
+            + (f" -> {resolved_model}" if resolved_model and resolved_model != self._model else "")
+            + ")"
+            if self.is_stack
+            else f"Adaption hosted model ({self._model})"
+        )
+        return RawLLMResponse(
+            answer=data["answer"].strip(),
+            confidence=conf,
+            insufficient_evidence=bool(data.get("insufficient_evidence", conf == "insufficient")),
+            citations=data.get("citations") if isinstance(data.get("citations"), list) else [],
+            follow_up_suggestions=[
+                str(s) for s in (data.get("follow_up_suggestions") or [])[:3] if isinstance(s, str)
+            ],
+            provider_name=self.name,
+            mode="live",
+            model=self._model,
+            target_type=self._target_type,
+            note=f"Live inference via {target_desc}. Grounded strictly in authorized Project Echo records.",
+            usage=usage,
         )
 
 
@@ -215,12 +496,19 @@ def list_available_gemini_models(api_key: str) -> list[str]:
 
 
 class GeminiDeveloperAPIProvider(LLMProvider):
-    """Optional Gemini Developer API / AI Studio provider (no GCP/Vertex billing)."""
+    """Optional Gemini Developer API / AI Studio provider (retained for backward compatibility)."""
 
     name = "gemini-developer-api"
     mode = "live"
 
-    def __init__(self, api_key: str, model: str, timeout_seconds: float = 20.0, max_output_tokens: int = 600, max_retries: int = 1) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        timeout_seconds: float = 20.0,
+        max_output_tokens: int = 600,
+        max_retries: int = 1,
+    ) -> None:
         if not api_key:
             raise LLMUnavailableError("GEMINI_API_KEY is not configured.")
         if not model:
@@ -231,12 +519,7 @@ class GeminiDeveloperAPIProvider(LLMProvider):
         self._max_output_tokens = max_output_tokens
         self._max_retries = max(0, max_retries)
 
-    def synthesize(
-        self,
-        question: str,
-        context: list[ContextItem],
-        conversation_state: ConversationState | None = None,
-    ) -> RawLLMResponse:
+    def _call_gemini(self, *, instructions: str, grounded_prompt: str) -> RawLLMResponse:
         try:
             from google import genai
             from google.genai import types
@@ -245,17 +528,15 @@ class GeminiDeveloperAPIProvider(LLMProvider):
                 "Optional 'google-genai' SDK is not installed. Install with: pip install -c constraints.txt -r requirements-gemini.txt"
             ) from exc
 
-        prompt = build_grounded_prompt(question, context, conversation_state)
         client = genai.Client(api_key=self._api_key)
-
         last_exc: Exception | None = None
         for attempt in range(self._max_retries + 1):
             try:
                 response = client.models.generate_content(
                     model=self._model,
-                    contents=prompt,
+                    contents=grounded_prompt,
                     config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM_PROMPT,
+                        system_instruction=instructions,
                         temperature=0.1,
                         max_output_tokens=self._max_output_tokens,
                         response_mime_type="application/json",
@@ -282,17 +563,28 @@ class GeminiDeveloperAPIProvider(LLMProvider):
         assert last_exc is not None
         raise last_exc
 
+    def synthesize(
+        self,
+        question: str,
+        context: list[ContextItem],
+        conversation_state: ConversationState | None = None,
+    ) -> RawLLMResponse:
+        prompt = build_grounded_prompt(question, context, conversation_state)
+        return self._call_gemini(instructions=SYSTEM_PROMPT, grounded_prompt=prompt)
+
+    def synthesize_prompt(
+        self,
+        *,
+        instructions: str,
+        grounded_prompt: str,
+        question: str,
+        context: list[ContextItem],
+    ) -> RawLLMResponse:
+        return self._call_gemini(instructions=instructions, grounded_prompt=grounded_prompt)
+
     def _parse_response(self, response: Any) -> RawLLMResponse:
         text = getattr(response, "text", None) or ""
-        cleaned = text.strip()
-        if cleaned.startswith("```"):
-            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.S).strip()
-        try:
-            data = json.loads(cleaned)
-        except Exception as exc:
-            raise LLMMalformedResponseError(f"Model returned non-JSON output: {exc}") from exc
-        if not isinstance(data, dict) or not isinstance(data.get("answer"), str):
-            raise LLMMalformedResponseError("Model JSON missing required 'answer' string.")
+        data = _parse_structured_json_text(text)
 
         usage_meta = getattr(response, "usage_metadata", None)
         usage: dict[str, int] | None = None
@@ -321,14 +613,30 @@ class GeminiDeveloperAPIProvider(LLMProvider):
             provider_name=self.name,
             mode="live",
             model=self._model,
+            target_type="hosted_model",
             note="Live Gemini Developer API response (synthetic demo data only on free tier).",
             usage=usage,
         )
 
 
 def resolve_provider(settings: EngineSettings | None = None) -> LLMProvider:
+    """Resolve the active LLMProvider from settings.
+
+    When `llm_provider == 'adaption'`, missing `ADAPTION_API_KEY` or invalid `ADAPTION_MODEL`
+    raises `LLMConfigurationError` explicitly — never silently substituting `MockLLMProvider`.
+    """
     cfg = settings or get_settings()
-    if cfg.llm_provider == "gemini" and cfg.gemini_api_key and cfg.gemini_model:
+    provider_id = (cfg.llm_provider or "mock").strip().lower()
+
+    if provider_id == "adaption":
+        return AdaptionProvider(
+            api_key=cfg.adaption_api_key,
+            model=cfg.adaption_model,
+            timeout_seconds=cfg.llm_timeout_seconds,
+            max_output_tokens=cfg.llm_max_output_tokens,
+            max_retries=cfg.llm_max_retries,
+        )
+    if provider_id == "gemini" and cfg.gemini_api_key and cfg.gemini_model:
         return GeminiDeveloperAPIProvider(
             api_key=cfg.gemini_api_key,
             model=cfg.gemini_model,
@@ -336,4 +644,10 @@ def resolve_provider(settings: EngineSettings | None = None) -> LLMProvider:
             max_output_tokens=cfg.llm_max_output_tokens,
             max_retries=cfg.llm_max_retries,
         )
-    return MockLLMProvider()
+    if provider_id == "mock":
+        return MockLLMProvider()
+    if provider_id == "gemini":
+        raise LLMConfigurationError("LLM_PROVIDER=gemini requires both GEMINI_API_KEY and GEMINI_MODEL.")
+    raise LLMConfigurationError(
+        f"Unsupported LLM_PROVIDER='{cfg.llm_provider}'. Expected 'adaption', 'mock', or 'gemini'."
+    )

@@ -14,9 +14,12 @@ psycopg-pool==3.3.3
 pgvector==0.5.1
 python-multipart==0.0.34
 pyjwt==2.15.1
+cryptography==51.0.1
+adaption==0.20.0
 numpy==2.5.5
 scipy==1.18.1
 scikit-learn==1.9.1
+joblib==1.6.0
 fastembed==0.9.1
 onnxruntime==1.32.0
 pymupdf==2.2

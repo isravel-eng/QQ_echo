@@ -430,16 +430,69 @@ export function AskMemoryPage() {
                             label={`Confidence: ${formatLabel(effectiveConfidence)}`}
                           />
                           <StatusBadge
-                            status={response.provider.mode}
-                            label={`Provider: ${response.provider.mode} (${response.provider.model})`}
+                            status={response.provider.mode === 'live' && !response.provider.fallback_used ? 'live' : 'mock'}
+                            label={`PROVIDER: ${response.provider.name.split('->')[0].toUpperCase()}`}
+                            tone={response.provider.mode === 'live' && !response.provider.fallback_used ? 'accent' : 'ochre'}
                           />
+                          <StatusBadge
+                            status={response.provider.fallback_used ? 'warning' : response.provider.mode}
+                            label={
+                              response.provider.fallback_used
+                                ? 'FALLBACK (EXTRACTIVE)'
+                                : response.provider.mode === 'live'
+                                  ? 'LIVE INFERENCE'
+                                  : 'MOCK MODE'
+                            }
+                            tone={
+                              response.provider.fallback_used
+                                ? 'ochre'
+                                : response.provider.mode === 'live'
+                                  ? 'sage'
+                                  : 'slate'
+                            }
+                          />
+                          {response.provider.model && (
+                            <span
+                              className="rounded-sm border border-border bg-surface-recessed px-2 py-0.5 font-mono text-[11px] text-ink-secondary"
+                              title={response.provider.target_type === 'stack' ? 'Adaption Inference Stack' : 'Model ID'}
+                            >
+                              {response.provider.model}
+                            </span>
+                          )}
                         </div>
-                        {response.provider.note && (
-                          <span className="text-[11px] text-ink-muted">
-                            {response.provider.note}
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted tabular-nums">
+                          {response.provider.usage && (
+                            <span>
+                              Tokens:{' '}
+                              {response.provider.usage.input_tokens ?? response.provider.usage.prompt_tokens ?? '—'} in ·{' '}
+                              {response.provider.usage.output_tokens ?? '—'} out ·{' '}
+                              {response.provider.usage.total_tokens ?? '—'} total
+                            </span>
+                          )}
+                          {response.provider.note && <span>{response.provider.note}</span>}
+                        </div>
                       </div>
+
+                      {/* Explicit Fallback / API Error Status Banner */}
+                      {response.provider.fallback_used && (
+                        <div
+                          role="status"
+                          className="flex items-start gap-2.5 rounded border border-ochre-border bg-ochre-bg px-4 py-2.5 text-xs text-ochre-text"
+                        >
+                          <AlertTriangle
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                          <div>
+                            <p className="font-semibold">Live LLM fallback active</p>
+                            <p className="mt-0.5 text-ink-secondary">
+                              {response.provider.fallback_reason ??
+                                'Live provider was unavailable; deterministic extractive response returned.'}
+                            </p>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Explicit Insufficient Evidence Banner */}
                       {response.insufficient_evidence && (

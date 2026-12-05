@@ -42,6 +42,15 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://echo:echo_dev_password@127.0.0.1:5433/echo_db
         run: alembic -c backend/alembic.ini upgrade head
+      - name: Provision supplied Isolation Forest artifact (when configured)
+        env:
+          ECHO_ANOMALY_MODEL_URL: ${{ secrets.ECHO_ANOMALY_MODEL_URL }}
+        run: |
+          if [ -n "$ECHO_ANOMALY_MODEL_URL" ]; then
+            python scripts/provision_anomaly_model.py --url "$ECHO_ANOMALY_MODEL_URL"
+          else
+            echo "ECHO_ANOMALY_MODEL_URL not set; real-artifact tests will skip while feature/fallback/regression tests run."
+          fi
       - name: AI Engine & Backend tests
         env:
           DATABASE_URL: postgresql+psycopg://echo:echo_dev_password@127.0.0.1:5433/echo_db

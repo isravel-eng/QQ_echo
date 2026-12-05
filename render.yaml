@@ -50,7 +50,17 @@ services:
       - key: EMBEDDING_BATCH_SIZE
         value: "8"
       - key: LLM_PROVIDER
-        value: mock
+        value: adaption
+      - key: ADAPTION_API_KEY
+        sync: false
+      - key: ADAPTION_MODEL
+        sync: false
+      - key: ADAPTION_GITHUB_CONNECTOR_ENABLED
+        value: "true"
+      - key: ADAPTION_MCP_OAUTH_ENABLED
+        value: "false"
+      - key: ADAPTION_MCP_SERVER_URL
+        value: https://api.prod.adaptionlabs.ai/api/v1/mcp
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
@@ -63,6 +73,8 @@ services:
         value: "1"
       - key: MAX_JOB_ATTEMPTS
         value: "3"
+      - key: ECHO_ANOMALY_MODEL_PATH
+        sync: false
       - key: LOG_LEVEL
         value: INFO
 

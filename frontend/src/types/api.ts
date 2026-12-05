@@ -122,7 +122,10 @@ export interface DeploymentMode {
   demo_mode: boolean;
   llm_provider: string;
   llm_live: boolean;
-  llm_model: string;
+  llm_model: string | null;
+  llm_target_type?: 'stack' | 'hosted_model' | 'mock' | null;
+  adaption_github_connector_enabled?: boolean;
+  adaption_mcp_oauth_enabled?: boolean;
   embedding_provider: string;
   embedding_model: string;
   embedding_dimension: number;
@@ -456,11 +459,22 @@ export interface AskCitation {
   event_date: string | null;
 }
 
+export interface LLMTokenUsage {
+  input_tokens?: number;
+  prompt_tokens?: number;
+  output_tokens?: number;
+  total_tokens?: number;
+}
+
 export interface AskProviderInfo {
   name: string;
   mode: 'mock' | 'live';
-  model: string;
+  model: string | null;
+  target_type?: 'stack' | 'hosted_model' | 'mock' | null;
   note: string | null;
+  fallback_used?: boolean;
+  fallback_reason?: string | null;
+  usage?: LLMTokenUsage | null;
 }
 
 export interface AskResponse {
@@ -568,14 +582,66 @@ export interface DashboardActivityItem {
   resource_id: string;
 }
 
+export interface DashboardAnomalyRulesBaseline {
+  is_anomaly: boolean;
+  score: number;
+  severity: string;
+  reason_codes: string[];
+  model_version: string;
+  baseline_status: 'sufficient_history' | 'insufficient_history' | string;
+}
+
+export interface DashboardAnomalyRelatedDocument {
+  document_id: string;
+  knowledge_id: string | null;
+  title: string;
+  knowledge_type: string;
+  event_date: string | null;
+}
+
+export interface DashboardAnomalyExplanation {
+  anomaly_id: string;
+  project_id: string;
+  summary: string;
+  confidence: AnswerConfidence;
+  insufficient_evidence: boolean;
+  citations: AskCitation[];
+  follow_up_suggestions: string[];
+  provider: AskProviderInfo;
+  warnings: string[];
+  immutable_prediction_note: string;
+  generated_at: string;
+}
+
 export interface DashboardAnomalyItem {
+  anomaly_id?: string;
   project_id: string;
   project: string;
+  is_anomaly?: boolean;
   severity: string;
   anomaly_score: number;
+  primary_predictor?: 'isolation_forest' | 'rules_baseline' | string;
+  calibrated_percentile?: number | null;
+  raw_anomaly_score?: number | null;
+  raw_threshold?: number | null;
+  percentile_threshold?: number | null;
+  feature_window?: string;
+  window_start?: string | null;
+  window_end?: string | null;
+  baseline_status?: 'sufficient_history' | 'insufficient_history' | string;
+  model_status?: 'loaded' | 'skipped_insufficient_history' | 'unavailable' | string;
+  model_unavailable_reason?: string | null;
+  training_data_type?: string | null;
+  input_features?: Record<string, number | null> | null;
+  rules_baseline?: DashboardAnomalyRulesBaseline | null;
   reason_codes: string[];
   method: string;
   model_version: string;
+  requires_human_review?: boolean;
+  review_status?: 'pending_review' | 'no_review_required' | string;
+  score_note?: string;
+  related_documents?: DashboardAnomalyRelatedDocument[];
+  llm_explanation?: DashboardAnomalyExplanation | null;
   created_at: string;
 }
 

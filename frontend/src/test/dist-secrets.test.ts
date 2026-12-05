@@ -5,6 +5,10 @@ import { describe, expect, it } from 'vitest';
 const DIST_DIR = path.resolve(process.cwd(), 'dist');
 
 const FORBIDDEN_PATTERNS = [
+  'ADAPTION_API_KEY',
+  'pt_live_',
+  'ADAPTION_MCP_CLIENT_SECRET',
+  'ADAPTION_MCP_TOKEN_ENCRYPTION_KEY',
   'GEMINI_API_KEY',
   'JWT_SECRET',
   'DATABASE_URL',

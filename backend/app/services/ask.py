@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from ai_engine.exceptions import LLMConfigurationError
 from ai_engine.reasoning.llm_provider import LLMProvider
 from ai_engine.schemas.contracts import ContextItem, ConversationState, ConversationTurn
 from sqlalchemy import select
@@ -106,14 +107,17 @@ def ask_memory(
                 )
             )
 
-    # 3. Call AI orchestrator
-    grounded = generate_answer(
-        question,
-        context_items,
-        conversation_state=conv_state,
-        settings=cfg.to_engine_settings(),
-        provider=provider_override,
-    )
+    # 3. Call AI orchestrator (surface configuration errors explicitly — never silently pretend Mock ran)
+    try:
+        grounded = generate_answer(
+            question,
+            context_items,
+            conversation_state=conv_state,
+            settings=cfg.to_engine_settings(),
+            provider=provider_override,
+        )
+    except LLMConfigurationError as exc:
+        raise AppError(503, "LLM_CONFIGURATION_ERROR", str(exc)) from exc
 
     # 4. Backend authoritative citation validation against PostgreSQL (ACL + stored passage + C9 quote->snippet)
     validated_citations: list[dict[str, Any]] = []
@@ -193,6 +197,10 @@ def ask_memory(
             "name": grounded.provider.name,
             "mode": grounded.provider.mode,
             "model": grounded.provider.model,
+            "target_type": grounded.provider.target_type,
             "note": grounded.provider.note,
+            "fallback_used": grounded.provider.fallback_used,
+            "fallback_reason": grounded.provider.fallback_reason,
+            "usage": grounded.provider.usage,
         },
     }

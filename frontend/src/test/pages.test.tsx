@@ -89,8 +89,59 @@ describe('DashboardPage', () => {
 
     expect(await screen.findByText('42')).toBeInTheDocument();
     expect(screen.getByText('318')).toBeInTheDocument();
-    expect(screen.getByText(/Experimental Activity Signals/i)).toBeInTheDocument();
-    expect(screen.getByText(/Synthetic Demo Dataset/i)).toBeInTheDocument();
+    expect(screen.getByText(/Organizational Anomaly Detection/i)).toBeInTheDocument();
+    expect(screen.getByText(/Anomaly Detected/i)).toBeInTheDocument();
+    expect(screen.getByText(/99\.9th pct/i)).toBeInTheDocument();
+    expect(screen.getByText(/97\.0th pct/i)).toBeInTheDocument();
+    expect(screen.getByText(/not a probability/i)).toBeInTheDocument();
+    expect(screen.getByText(/echo-isolation-forest-synthetic-v1\.0\.0/i)).toBeInTheDocument();
+    expect(screen.getByText(/rules-baseline-v1\.1/i)).toBeInTheDocument();
+    expect(screen.getByText(/Human Review Pending/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Atlas Checkout Latency & Connection Pool Exhaustion Alert/i }),
+    ).toHaveAttribute('href', `/evidence/${IDS.knowledgeAtlas}`);
+    expect(screen.getByText(/Synthetic Demo Dataset \| Adaption LLM \(Live Inference\)/i)).toBeInTheDocument();
+
+    // Clicking "Explain with Adaption" fetches and displays read-only Adaption explanation without altering prediction
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Explain with Adaption/i }));
+    expect(
+      await screen.findByText(/The primary Isolation Forest model flagged Project Atlas/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/PROVIDER: ADAPTION/i)).toBeInTheDocument();
+    expect(screen.getByText(/^LIVE INFERENCE$/)).toBeInTheDocument();
+    expect(screen.getByText(/650 tokens/i)).toBeInTheDocument();
+  });
+
+  it('displays explicit rules-only fallback when Isolation Forest artifact is unavailable', async () => {
+    server.use(
+      http.get(`${API}/dashboard/summary`, () =>
+        HttpResponse.json(
+          ok({
+            ...MOCK_DASHBOARD,
+            anomalies: [
+              {
+                ...MOCK_DASHBOARD.anomalies[0],
+                primary_predictor: 'rules_baseline',
+                method: 'rules_baseline_fallback',
+                model_version: 'rules-baseline-v1.1',
+                model_status: 'unavailable',
+                model_unavailable_reason: 'AnomalyModelNotFoundError: artifact not provisioned',
+                calibrated_percentile: null,
+                raw_anomaly_score: null,
+                raw_threshold: null,
+                percentile_threshold: null,
+                anomaly_score: 0.52,
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+
+    renderApp({ route: '/' });
+    expect(await screen.findByText(/Model unavailable — rules-only fallback/i)).toBeInTheDocument();
+    expect(screen.getByText(/AnomalyModelNotFoundError: artifact not provisioned/i)).toBeInTheDocument();
   });
 
   it('renders empty activity and error state cleanly', async () => {
@@ -159,6 +210,9 @@ describe('AskMemoryPage', () => {
       await screen.findByText(/In Project Orion \(June 2026\), connection-pool exhaustion/i),
     ).toBeInTheDocument();
     expect(askCount).toBe(1);
+    expect(screen.getByText(/PROVIDER: ADAPTION/i)).toBeInTheDocument();
+    expect(screen.getByText(/^LIVE INFERENCE$/)).toBeInTheDocument();
+    expect(screen.getByText(/598 total/i)).toBeInTheDocument();
 
     // Click citation card -> navigates to Evidence Viewer
     const citationLink = screen.getByRole('link', {
@@ -198,6 +252,40 @@ describe('AskMemoryPage', () => {
     expect(await screen.findByText(/Insufficient supporting evidence/i)).toBeInTheDocument();
     expect(screen.getByText(/Confidence: Insufficient/i)).toBeInTheDocument();
     expect(screen.queryByText(/Confidence: Supported/i)).not.toBeInTheDocument();
+  });
+
+  it('displays explicit fallback banner and API error reason when live LLM fails over to extractive mode', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post(`${API}/ask`, () =>
+        HttpResponse.json(
+          ok<AskResponse>({
+            ...MOCK_ASK_RESPONSE,
+            provider: {
+              name: 'adaption->extractive-fallback',
+              mode: 'mock',
+              model: 'stack/project-echo-memory',
+              target_type: 'stack',
+              note: 'Live LLM failed or timed out; fell back to deterministic extractive answer.',
+              fallback_used: true,
+              fallback_reason: 'LLMQuotaError: Adaption API rate limit reached',
+              usage: null,
+            },
+          }),
+        ),
+      ),
+    );
+
+    renderApp({ route: '/ask' });
+    await user.type(
+      await screen.findByLabelText(/Research Question/i),
+      'How did Project Orion fix PostgreSQL pooling?',
+    );
+    await user.click(screen.getByRole('button', { name: /Ask Memory/i }));
+
+    expect(await screen.findByText(/Live LLM fallback active/i)).toBeInTheDocument();
+    expect(screen.getByText(/FALLBACK \(EXTRACTIVE\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/LLMQuotaError: Adaption API rate limit reached/i)).toBeInTheDocument();
   });
 
   it('supports Hybrid Search mode with score_components breakdown', async () => {

@@ -402,7 +402,12 @@ def _persist_document_pipeline(
 
     # Anomaly check for project if incident or decision
     if doc.project_id is not None and primary_ku.knowledge_type in {"incident", "decision"}:
-        _update_project_anomaly(db, organization_id=doc.organization_id, project_id=doc.project_id)
+        _update_project_anomaly(
+            db,
+            organization_id=doc.organization_id,
+            project_id=doc.project_id,
+            settings=cfg,
+        )
 
     if source is not None:
         source.last_sync_at = datetime.now(timezone.utc)
@@ -821,23 +826,30 @@ def derive_project_anomaly_features(
     rep_ratio = compute_repeated_issue_ratio(signatures)
 
     # Windowed decision reversals: supersedes/contradicts edges involving project decision units in current window.
-    cur_decision_ku_ids = [
-        ku.id
+    cur_decision_units = [
+        ku
         for ku in dated_units
         if ku.knowledge_type == "decision" and ku.event_date is not None and win_start < _utc(ku.event_date) <= ref
     ]
+    cur_decision_ku_ids = [ku.id for ku in cur_decision_units]
+    decision_doc_by_ku = {ku.id: ku.document_id for ku in cur_decision_units}
     reversals = 0
+    reversal_doc_ids: list[UUID] = []
     if cur_decision_ku_ids:
-        reversals = int(
-            db.scalar(
-                select(func.count(Relationship.id)).where(
-                    Relationship.organization_id == organization_id,
-                    Relationship.source_knowledge_id.in_(cur_decision_ku_ids),
-                    Relationship.relationship_type.in_(["supersedes", "contradicts"]),
-                )
+        rev_source_ids = db.scalars(
+            select(Relationship.source_knowledge_id).where(
+                Relationship.organization_id == organization_id,
+                Relationship.source_knowledge_id.in_(cur_decision_ku_ids),
+                Relationship.relationship_type.in_(["supersedes", "contradicts"]),
             )
-            or 0
-        )
+        ).all()
+        reversals = len(rev_source_ids)
+        for src_kid in rev_source_ids:
+            did = decision_doc_by_ku.get(src_kid)
+            if did is not None and did not in reversal_doc_ids:
+                reversal_doc_ids.append(did)
+
+    related_doc_ids = [str(did) for did in dict.fromkeys([*current_doc_ids, *reversal_doc_ids])]
 
     features = AnomalyFeatures(
         incident_count=float(len(current_doc_ids)),
@@ -848,16 +860,25 @@ def derive_project_anomaly_features(
         decision_reversal_count=float(reversals),
     )
     meta: dict[str, object] = {
+        "feature_window": f"{window_days}d",
         "window_start": win_start.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "window_end": ref.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "prior_window_counts": prior_window_counts,
         "baseline_status": "sufficient_history" if prev_avg is not None else "insufficient_history",
+        "related_document_ids": related_doc_ids,
     }
     return features, meta
 
 
-def _update_project_anomaly(db: Session, *, organization_id: UUID, project_id: UUID) -> None:
-    """Compute bounded windowed numerical features for the project and persist an AnomalyEvent if elevated."""
+def _update_project_anomaly(
+    db: Session,
+    *,
+    organization_id: UUID,
+    project_id: UUID,
+    settings: Settings | None = None,
+) -> AnomalyEvent | None:
+    """Compute bounded windowed numerical features, run primary Isolation Forest, and upsert AnomalyEvent."""
+    cfg = settings or get_settings()
     features, meta = derive_project_anomaly_features(
         db,
         organization_id=organization_id,
@@ -865,29 +886,90 @@ def _update_project_anomaly(db: Session, *, organization_id: UUID, project_id: U
         window_days=30,
     )
     if features.incident_count == 0 and features.decision_reversal_count == 0:
-        return
+        return None
     res = detect_anomaly(
         AnomalyInput(
             organization_id=organization_id,
             project_id=project_id,
             window_days=30,
             features=features,
-        )
+        ),
+        settings=cfg.to_engine_settings(),
     )
-    if res.anomaly_score >= 0.20:
-        db.add(
-            AnomalyEvent(
-                organization_id=organization_id,
-                project_id=project_id,
-                feature_snapshot={**features.model_dump(), **meta},
-                anomaly_score=res.anomaly_score,
-                severity=res.severity,
-                reason_codes=res.reason_codes,
-                method=res.method,
-                model_version=res.model_version,
+
+    should_persist = (
+        res.model_status == "loaded"
+        or res.model_status == "unavailable"
+        or res.is_anomaly
+        or res.anomaly_score >= 0.20
+    )
+    if not should_persist:
+        return None
+
+    review_status = "pending_review" if res.requires_human_review else "no_review_required"
+    snapshot: dict[str, object] = {
+        **features.model_dump(),
+        **meta,
+        "input_features": res.input_features,
+        "feature_window": res.feature_window,
+        "is_anomaly": res.is_anomaly,
+        "primary_predictor": res.primary_predictor,
+        "raw_anomaly_score": res.raw_anomaly_score,
+        "calibrated_percentile": res.calibrated_percentile,
+        "raw_threshold": res.raw_threshold,
+        "percentile_threshold": res.percentile_threshold,
+        "model_status": res.model_status,
+        "model_unavailable_reason": res.model_unavailable_reason,
+        "training_data_type": res.training_data_type,
+        "rules_baseline": res.rules_baseline.model_dump() if res.rules_baseline else None,
+        "requires_human_review": res.requires_human_review,
+        "review_status": review_status,
+        "score_note": res.note,
+    }
+
+    # Safe duplicate event window handling: update existing record for the same org/project/window in place.
+    win_start = meta.get("window_start")
+    win_end = meta.get("window_end")
+    existing: AnomalyEvent | None = None
+    if win_start is not None and win_end is not None:
+        existing = db.scalar(
+            select(AnomalyEvent)
+            .where(
+                AnomalyEvent.organization_id == organization_id,
+                AnomalyEvent.project_id == project_id,
+                AnomalyEvent.feature_snapshot["window_start"].astext == str(win_start),
+                AnomalyEvent.feature_snapshot["window_end"].astext == str(win_end),
             )
+            .order_by(AnomalyEvent.created_at.desc())
+            .limit(1)
         )
+
+    now = datetime.now(timezone.utc)
+    if existing is not None:
+        existing.feature_snapshot = snapshot
+        existing.anomaly_score = res.anomaly_score
+        existing.severity = res.severity
+        existing.reason_codes = list(res.reason_codes)
+        existing.method = res.method
+        existing.model_version = res.model_version
+        existing.created_at = now
         db.flush()
+        return existing
+
+    record = AnomalyEvent(
+        organization_id=organization_id,
+        project_id=project_id,
+        feature_snapshot=snapshot,
+        anomaly_score=res.anomaly_score,
+        severity=res.severity,
+        reason_codes=list(res.reason_codes),
+        method=res.method,
+        model_version=res.model_version,
+        created_at=now,
+    )
+    db.add(record)
+    db.flush()
+    return record
 
 
 def drain_pending_jobs(db: Session, settings: Settings | None = None, limit: int = 50) -> int:

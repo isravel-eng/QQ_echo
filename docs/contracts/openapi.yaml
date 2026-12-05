@@ -877,6 +877,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/dashboard/anomalies/{anomaly_id}/explain:
+    post:
+      tags:
+      - dashboard
+      summary: Explain Anomaly Endpoint
+      operationId: explain_anomaly_endpoint_api_v1_dashboard_anomalies__anomaly_id__explain_post
+      parameters:
+      - name: anomaly_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Anomaly Id
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/sources:
     get:
       tags:
@@ -955,6 +989,211 @@ paths:
           - type: string
           - type: 'null'
           title: Cursor
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/integrations/adaption/status:
+    get:
+      tags:
+      - integrations
+      summary: Adaption Status
+      description: Non-secret runtime status of Adaption LLM, Inference Stack, GitHub
+        connector, and optional MCP OAuth.
+      operationId: adaption_status_api_v1_integrations_adaption_status_get
+      parameters:
+      - name: verify_live
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Verify Live
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/integrations/github/inspect:
+    post:
+      tags:
+      - integrations
+      summary: Github Readonly Inspect
+      description: Execute a strictly read-only GitHub query via Adaption's existing
+        connected GitHub OAuth connector.
+      operationId: github_readonly_inspect_api_v1_integrations_github_inspect_post
+      parameters:
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitHubInspectRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/integrations/adaption-mcp/status:
+    get:
+      tags:
+      - integrations
+      summary: Mcp Oauth Status
+      operationId: mcp_oauth_status_api_v1_integrations_adaption_mcp_status_get
+      parameters:
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/integrations/adaption-mcp/authorize:
+    post:
+      tags:
+      - integrations
+      summary: Mcp Oauth Authorize
+      operationId: mcp_oauth_authorize_api_v1_integrations_adaption_mcp_authorize_post
+      parameters:
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MCPOAuthAuthorizeRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/integrations/adaption-mcp/callback:
+    get:
+      tags:
+      - integrations
+      summary: Mcp Oauth Callback
+      operationId: mcp_oauth_callback_api_v1_integrations_adaption_mcp_callback_get
+      parameters:
+      - name: code
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Code
+      - name: state
+        in: query
+        required: true
+        schema:
+          type: string
+          title: State
+      - name: iss
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Iss
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/integrations/adaption-mcp/revoke:
+    post:
+      tags:
+      - integrations
+      summary: Mcp Oauth Revoke
+      operationId: mcp_oauth_revoke_api_v1_integrations_adaption_mcp_revoke_post
+      parameters:
       - name: authorization
         in: header
         required: false
@@ -1125,6 +1364,17 @@ components:
       required:
       - status
       title: DiscoveryFeedbackRequest
+    GitHubInspectRequest:
+      properties:
+        question:
+          type: string
+          maxLength: 1500
+          minLength: 3
+          title: Question
+      type: object
+      required:
+      - question
+      title: GitHubInspectRequest
     HTTPValidationError:
       properties:
         detail:
@@ -1152,6 +1402,14 @@ components:
       - email
       - password
       title: LoginRequest
+    MCPOAuthAuthorizeRequest:
+      properties:
+        request_write_scope:
+          type: boolean
+          title: Request Write Scope
+          default: false
+      type: object
+      title: MCPOAuthAuthorizeRequest
     SearchFiltersRequest:
       properties:
         project_ids:

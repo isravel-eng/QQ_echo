@@ -1,9 +1,12 @@
 # Privacy, Security & Safety Boundaries
 
-1. **Synthetic Data Only on Free-Tier LLMs**: Google's Gemini Developer API free tier may use submitted prompts to improve Google products. Use ONLY synthetic demo data (Orion/Atlas/Nova) with a free-tier key. Never submit confidential emails, customer PII, credentials, or real company documents to a free-tier model.
-2. **Authentication Separation**:
-   - Local/demo uses `AUTH_MODE=demo` with PBKDF2-HMAC-SHA256 hashed passwords, short-lived HS256 JWTs, and a persistent UI `ModeBanner` making it impossible to confuse with production OIDC.
-   - Connector webhooks (`POST /api/v1/ingestion/events`) use scoped `X-Echo-Signature` (HMAC-SHA256) or `X-Echo-Webhook-Secret` — never employee bearer tokens.
+1. **Synthetic Data Only on Demo/Hackathon LLM Environments**: Use ONLY synthetic demo data (Orion/Atlas/Nova) when running in demo mode (`DEMO_MODE=true`). Project Echo calls Adaption Responses API with `store=False` and `agentic_memory=False` so organizational passages are not persisted inside Adaption's memory store.
+2. **Strict Authentication Separation**:
+   - **Echo user auth**: Local/demo uses `AUTH_MODE=demo` with PBKDF2-HMAC-SHA256 hashed passwords, short-lived HS256 JWTs, and a persistent UI `ModeBanner` distinguishing synthetic demo data from production data.
+   - **Adaption Responses API auth**: Uses ONLY `ADAPTION_API_KEY` inside backend-only `AdaptionProvider`. Never exposed to `frontend/` or `VITE_*`, redacted from error strings, and never substituted with OAuth tokens.
+   - **GitHub OAuth connector auth**: Managed exclusively inside Adaption (`Adaption -> Settings -> Connectors -> GitHub`, `server_label="github"`). Project Echo never requests, handles, or persists GitHub OAuth tokens, and restricts requests to `allowed_tools={"read_only": True}` with upfront blocking of destructive intent.
+   - **Optional Adaption MCP OAuth 2.1 auth**: Disabled by default (`ADAPTION_MCP_OAUTH_ENABLED=false`). When enabled, implements OAuth 2.1 Authorization Code + PKCE S256 on the backend, cryptographic single-use `state` (CSRF & replay defense), RFC 9207 `iss` validation, exact `redirect_uri` & HTTPS validation, pre-registered client or HTTPS Client ID Metadata Document (no dynamic client registration), Fernet-encrypted token storage at rest, refresh-token rotation, revocation/logout, and strict audience separation refusing to attach MCP tokens to Responses API URLs.
+   - **Connector webhooks** (`POST /api/v1/ingestion/events`): Scoped `X-Echo-Signature` (HMAC-SHA256) or `X-Echo-Webhook-Secret` — never employee bearer tokens.
 3. **Defense-in-Depth Authorization & Fail-Closed PostgreSQL RLS**:
    - Organization scope is derived exclusively from the verified JWT, never from client body parameters. Every repository/API query explicitly filters by `organization_id`.
    - SQL-level `authorized_document_clause` filters documents BEFORE pgvector cosine distance, PostgreSQL FTS, Ask Memory, Discovery, Timeline, and Evidence Viewer queries.
@@ -14,5 +17,5 @@
 4. **Prompt Injection & Citation Integrity**:
    - Source documents/emails are treated strictly as untrusted data (`<untrusted_evidence>`), injection directives are detected and stripped from quotes, and Backend verifies every citation's `knowledge_id`, `document_id`, ACL, and exact substring match against PostgreSQL before returning it.
 5. **Upload Safety**: Validates extension (`.pdf`, `.docx`, `.txt`, `.md`), MIME type, binary magic signature, max size (`5 MB`), and sanitizes filenames against path traversal. Uploaded files are never executed.
-6. **Secret Hygiene**: `.env` is gitignored; `VITE_API_BASE_URL` is the only frontend env var (verified by automated `dist-secrets.test.ts` scan).
-7. **Read-Only Guarantee**: Echo never executes recovery commands or infrastructure mutations.
+6. **Secret Hygiene**: `.env` is gitignored; `VITE_API_BASE_URL` is the only frontend env var. `frontend/src/test/dist-secrets.test.ts` scans built `frontend/dist` assets to ensure `ADAPTION_API_KEY`, `pt_live_`, `ADAPTION_MCP_CLIENT_SECRET`, `ADAPTION_MCP_TOKEN_ENCRYPTION_KEY`, `GEMINI_API_KEY`, `JWT_SECRET`, `DATABASE_URL`, and `WEBHOOK_SECRET` never appear in client bundles.
+7. **Read-Only Intelligence & Immutable ML Predictions**: Echo never executes recovery commands, infrastructure mutations, or destructive GitHub operations, and Adaption explanations (`explain_anomaly`) can NEVER recalculate or override authoritative Isolation Forest anomaly predictions.

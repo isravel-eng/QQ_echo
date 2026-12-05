@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 EMBEDDING_MODEL_ID = "sentence-transformers/all-MiniLM-L6-v2"
@@ -52,7 +52,12 @@ class EngineSettings(BaseSettings):
     embedding_batch_size: int = 8
     embedding_cache_size: int = 4096
 
-    llm_provider: str = "mock"  # mock | gemini
+    llm_provider: str = "mock"  # adaption | mock | gemini
+    adaption_api_key: str = ""
+    adaption_model: str = ""
+    adaption_github_connector_enabled: bool = True
+    adaption_mcp_oauth_enabled: bool = False
+    adaption_mcp_server_url: str = "https://api.prod.adaptionlabs.ai/api/v1/mcp"
     gemini_api_key: str = ""
     gemini_model: str = ""
     llm_timeout_seconds: float = 20.0
@@ -71,6 +76,11 @@ class EngineSettings(BaseSettings):
     classification_min_confidence: float = 0.45
 
     answer_min_coverage: float = 0.34
+
+    anomaly_model_path: str = Field(
+        default="",
+        validation_alias=AliasChoices("ECHO_ANOMALY_MODEL_PATH", "ANOMALY_MODEL_PATH", "anomaly_model_path"),
+    )
 
 
 @lru_cache(maxsize=1)

@@ -255,9 +255,17 @@ def run_evaluation(provider: str = "fastembed") -> dict:
         },
         "anomaly": {
             "is_anomaly": anom.is_anomaly,
+            "primary_predictor": anom.primary_predictor,
+            "method": anom.method,
+            "model_version": anom.model_version,
+            "calibrated_percentile": anom.calibrated_percentile,
+            "raw_anomaly_score": anom.raw_anomaly_score,
+            "raw_threshold": anom.raw_threshold,
+            "percentile_threshold": anom.percentile_threshold,
             "score": anom.anomaly_score,
             "severity": anom.severity,
             "reason_codes": anom.reason_codes,
+            "rules_baseline": anom.rules_baseline.model_dump() if anom.rules_baseline else None,
         },
     }
 
