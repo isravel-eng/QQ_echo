@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = ""
     llm_timeout_seconds: float = 20.0
-    llm_max_output_tokens: int = 600
+    llm_max_output_tokens: int = 1000
 
     job_worker_enabled: bool = True
     job_worker_poll_seconds: float = 2.0
