@@ -1,0 +1,30 @@
+# Tested cross-platform Python 3.12 constraints (Windows + Linux python:3.12-slim).
+# Used by local dev, GitHub Actions CI, and backend/Dockerfile (`pip install -c constraints.txt ...`).
+# Keep OS-specific packages (e.g. colorama, win32-setctime) out of this file.
+fastapi==0.165.2
+starlette==1.10.0
+uvicorn==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+sqlalchemy==2.1.10
+alembic==1.20.1
+psycopg==3.3.9
+psycopg-binary==3.3.9
+psycopg-pool==3.3.3
+pgvector==0.5.1
+python-multipart==0.0.34
+pyjwt==2.15.1
+numpy==2.5.5
+scipy==1.18.1
+scikit-learn==1.9.1
+fastembed==0.9.1
+onnxruntime==1.32.0
+pymupdf==2.2
+python-docx==1.2.0
+google-genai==3.7.0
+httpx==0.29.0
+pyyaml==6.0.4
+psutil==7.2.2
+pytest==9.2.0
+pytest-asyncio==1.5.0
+ruff==0.17.6

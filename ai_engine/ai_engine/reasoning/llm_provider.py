@@ -197,7 +197,12 @@ def list_available_gemini_models(api_key: str) -> list[str]:
     """Query the live Gemini Developer API for available generateContent models (never hardcodes)."""
     if not api_key:
         raise LLMUnavailableError("GEMINI_API_KEY is not configured.")
-    from google import genai
+    try:
+        from google import genai
+    except ImportError as exc:
+        raise LLMUnavailableError(
+            "Optional 'google-genai' SDK is not installed. Install with: pip install -c constraints.txt -r requirements-gemini.txt"
+        ) from exc
 
     client = genai.Client(api_key=api_key)
     names: list[str] = []
@@ -232,8 +237,13 @@ class GeminiDeveloperAPIProvider(LLMProvider):
         context: list[ContextItem],
         conversation_state: ConversationState | None = None,
     ) -> RawLLMResponse:
-        from google import genai
-        from google.genai import types
+        try:
+            from google import genai
+            from google.genai import types
+        except ImportError as exc:
+            raise LLMUnavailableError(
+                "Optional 'google-genai' SDK is not installed. Install with: pip install -c constraints.txt -r requirements-gemini.txt"
+            ) from exc
 
         prompt = build_grounded_prompt(question, context, conversation_state)
         client = genai.Client(api_key=self._api_key)

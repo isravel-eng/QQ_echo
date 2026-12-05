@@ -1,0 +1,3 @@
+# Optional live Gemini Developer API / AI Studio provider (use with `-c constraints.txt`).
+# Synthetic demo data only on Google's free tier; not required for default `LLM_PROVIDER=mock`.
+google-genai>=1.0

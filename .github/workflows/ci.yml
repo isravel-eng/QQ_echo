@@ -32,8 +32,10 @@ jobs:
           # Editable installation of ai_engine uses setuptools.build_meta.
           # setup-python's fresh Python environment may not include setuptools.
           python -m pip install --upgrade pip setuptools wheel
-          pip install -r requirements.txt
+          pip install -c constraints.txt -r requirements-dev.txt
           pip install --no-deps --no-build-isolation -e ./ai_engine
+      - name: Validate Render Blueprint (non-deploy)
+        run: python scripts/validate_render_blueprint.py
       - name: Ruff lint
         run: ruff check ai_engine backend scripts
       - name: Run migrations
