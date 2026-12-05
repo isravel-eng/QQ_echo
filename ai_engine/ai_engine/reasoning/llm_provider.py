@@ -464,7 +464,9 @@ class AdaptionProvider(LLMProvider):
         for attempt in range(self._max_retries + 1):
             try:
                 response = client.responses.create(**create_kwargs)
-                return self._parse_response(response, context=context)
+                # build_grounded_prompt exposes at most the first six context items; citation
+                # indexes must be restricted to that exact same visible, authorized slice.
+                return self._parse_response(response, context=context[:6])
             except LLMMalformedResponseError:
                 raise
             except TimeoutError as exc:
