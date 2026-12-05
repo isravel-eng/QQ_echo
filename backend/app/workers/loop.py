@@ -42,12 +42,32 @@ class BackgroundJobWorker:
             return recover_interrupted_jobs(db)
 
     def _tick_sync(self) -> bool:
+        from sqlalchemy import select
+
+        from backend.app.database.models import IngestionJob
+        from backend.app.database.session import set_tenant_context
+
+        # Transaction 1: atomically claim next due job and commit `processing` + `attempts += 1`
+        # so an abrupt crash/restart leaves durable state for recover_interrupted_jobs().
         with session_scope(self._settings) as db:
             job = claim_next_job(db)
             if job is None:
                 return False
-            process_job(db, job, settings=self._settings)
-            return True
+            job_id = job.id
+            org_id = job.organization_id
+
+        # Transaction 2: execute full processing pipeline atomically inside a SAVEPOINT.
+        with session_scope(self._settings) as db:
+            set_tenant_context(db, org_id)
+            claimed = db.scalar(
+                select(IngestionJob).where(
+                    IngestionJob.id == job_id,
+                    IngestionJob.organization_id == org_id,
+                )
+            )
+            if claimed is not None:
+                process_job(db, claimed, settings=self._settings)
+        return True
 
     async def _run(self) -> None:
         self.running = True

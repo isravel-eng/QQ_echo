@@ -41,12 +41,14 @@ from backend.app.database.models import (
     IngestionJob,
     KnowledgeEntity,
     KnowledgeUnit,
+    Organization,
     Project,
     Relationship,
     Source,
     SourceDocument,
     User,
 )
+from backend.app.database.session import set_tenant_context
 from backend.app.security.acl import access_permissions_for_document
 from backend.app.storage import get_storage_provider
 
@@ -54,41 +56,78 @@ logger = logging.getLogger("echo.worker")
 
 
 def recover_interrupted_jobs(db: Session) -> int:
-    """Resume any jobs stranded in `processing` after a process restart or Render spin-down."""
+    """Resume any jobs stranded in `processing` after a process restart or Render spin-down.
+
+    Iterates per organization and sets transaction-local tenant context so recovery remains
+    compatible with fail-closed PostgreSQL Row-Level Security.
+    """
     now = datetime.now(timezone.utc)
-    stranded = db.scalars(select(IngestionJob).where(IngestionJob.status == "processing")).all()
+    org_ids = db.scalars(select(Organization.id).order_by(Organization.created_at.asc())).all()
     count = 0
-    for job in stranded:
-        if job.attempts >= job.max_attempts:
-            job.status = "failed"
-            job.error = (job.error or "Worker restarted before job finished") + " (max attempts reached)"
-        else:
-            job.status = "queued"
-            job.next_run_at = now
-        job.updated_at = now
-        count += 1
+    for org_id in org_ids:
+        set_tenant_context(db, org_id)
+        stranded = db.scalars(
+            select(IngestionJob).where(
+                IngestionJob.organization_id == org_id,
+                IngestionJob.status == "processing",
+            )
+        ).all()
+        for job in stranded:
+            doc = (
+                db.scalar(
+                    select(SourceDocument).where(
+                        SourceDocument.id == job.document_id,
+                        SourceDocument.organization_id == org_id,
+                    )
+                )
+                if job.document_id
+                else None
+            )
+            if job.attempts >= job.max_attempts:
+                job.status = "failed"
+                job.error = (job.error or "Worker restarted before job finished") + " (max attempts reached)"
+                if doc is not None:
+                    doc.processing_status = "failed"
+            else:
+                job.status = "queued"
+                job.next_run_at = now
+                if doc is not None:
+                    doc.processing_status = "queued"
+            job.updated_at = now
+            count += 1
     db.flush()
     return count
 
 
 def claim_next_job(db: Session) -> IngestionJob | None:
-    """Atomically claim one due queued job via SELECT ... FOR UPDATE SKIP LOCKED."""
+    """Atomically claim one due queued job via SELECT ... FOR UPDATE SKIP LOCKED.
+
+    Callers should commit immediately after claiming so `status='processing'` and `attempts += 1`
+    are durably persisted before processing begins (enabling startup crash recovery).
+    """
     now = datetime.now(timezone.utc)
-    job = db.scalar(
-        select(IngestionJob)
-        .where(IngestionJob.status == "queued", IngestionJob.next_run_at <= now)
-        .order_by(IngestionJob.created_at.asc())
-        .with_for_update(skip_locked=True)
-        .limit(1)
-    )
-    if job is None:
-        return None
-    job.status = "processing"
-    job.stage = "extraction"
-    job.attempts += 1
-    job.updated_at = now
-    db.flush()
-    return job
+    org_ids = db.scalars(select(Organization.id).order_by(Organization.created_at.asc())).all()
+    for org_id in org_ids:
+        set_tenant_context(db, org_id)
+        job = db.scalar(
+            select(IngestionJob)
+            .where(
+                IngestionJob.organization_id == org_id,
+                IngestionJob.status == "queued",
+                IngestionJob.next_run_at <= now,
+            )
+            .order_by(IngestionJob.created_at.asc())
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if job is not None:
+            job.status = "processing"
+            job.stage = "extraction"
+            job.attempts += 1
+            job.updated_at = now
+            db.flush()
+            return job
+    return None
 
 
 def _extract_decision_fields(title: str, text: str) -> tuple[str, str]:
@@ -99,269 +138,348 @@ def _extract_decision_fields(title: str, text: str) -> tuple[str, str]:
     return statement, rationale
 
 
-def process_job(db: Session, job: IngestionJob, settings: Settings | None = None) -> IngestionJob:
-    """Execute full ingestion pipeline for one claimed job (idempotent on retries)."""
-    cfg = settings or get_settings()
+def _persist_document_pipeline(
+    db: Session,
+    *,
+    job: IngestionJob,
+    cfg: Settings,
+    stage_tracker: list[str],
+) -> None:
+    """Execute all per-attempt writes inside a SAVEPOINT so any failure rolls back completely."""
     engine_cfg = cfg.to_engine_settings()
     now = datetime.now(timezone.utc)
 
-    try:
-        if job.document_id is None:
-            raise ValueError("Ingestion job has no associated document_id.")
-        doc = db.get(SourceDocument, job.document_id)
-        if doc is None:
-            raise ValueError(f"SourceDocument {job.document_id} not found.")
-        source = db.get(Source, doc.source_id)
-        source_type = source.source_type if source else "manual"
+    def _set_stage(stage: str) -> None:
+        stage_tracker[0] = stage
+        job.stage = stage
 
-        # Stage 1: extraction (if bytes stored in BYTEA and raw_text empty)
-        job.stage = "extraction"
-        doc.processing_status = "processing"
-        db.flush()
+    if job.document_id is None:
+        raise ValueError("Ingestion job has no associated document_id.")
+    doc = db.scalar(
+        select(SourceDocument).where(
+            SourceDocument.id == job.document_id,
+            SourceDocument.organization_id == job.organization_id,
+        )
+    )
+    if doc is None:
+        raise ValueError(f"SourceDocument {job.document_id} not found.")
+    source = db.scalar(
+        select(Source).where(
+            Source.id == doc.source_id,
+            Source.organization_id == doc.organization_id,
+        )
+    )
+    source_type = source.source_type if source else "manual"
 
-        raw_text = doc.raw_text or ""
-        pages_list = [PageText(**p) for p in (doc.pages_json or []) if isinstance(p, dict) and "text" in p]
-        if not raw_text and not pages_list and doc.storage_uri:
-            from ai_engine.ingestion.extract import extract_text
-
-            blob_bytes = get_storage_provider(cfg).get(db, organization_id=doc.organization_id, document_id=doc.id)
-            if blob_bytes is not None:
-                fname = str(doc.metadata_json.get("filename") or doc.title)
-                extracted = extract_text(blob_bytes, filename=fname, mime_type=doc.mime_type)
-                raw_text = extracted.text
-                pages_list = extracted.pages
-                doc.raw_text = raw_text
-                doc.pages_json = [{"page": p.page, "text": p.text} for p in pages_list]
-
-        # Stage 2: deduplication / idempotent retry guard (clear partial chunks on retry)
-        job.stage = "deduplication"
-        existing_units = db.scalars(
-            select(KnowledgeUnit).where(KnowledgeUnit.document_id == doc.id)
-        ).all()
-        if existing_units:
-            # Already persisted from a previous partial/completed attempt; mark completed idempotently.
-            doc.processing_status = "completed"
+    # Stage 1: idempotency guard — ONLY short-circuit if the document genuinely completed a full
+    # prior atomic transaction (checked BEFORE mutating doc.processing_status).
+    _set_stage("deduplication")
+    if doc.processing_status == "completed":
+        existing_ku = db.scalar(
+            select(KnowledgeUnit.id).where(
+                KnowledgeUnit.document_id == doc.id,
+                KnowledgeUnit.organization_id == doc.organization_id,
+            )
+        )
+        existing_ev = db.scalar(
+            select(Event.id).where(
+                Event.document_id == doc.id,
+                Event.organization_id == doc.organization_id,
+            )
+        )
+        if existing_ku is not None and existing_ev is not None:
             job.status = "completed"
-            job.stage = "completed"
+            _set_stage("completed")
+            job.error = None
             job.updated_at = datetime.now(timezone.utc)
             db.flush()
-            return job
+            return
 
-        # Stage 3 & 4: classification, entity extraction, chunking (pure AI module call)
-        job.stage = "classification"
-        hinted = (job.payload_json or {}).get("hinted_type")
-        nd = NormalizedDocument(
-            document_id=doc.id,
-            organization_id=doc.organization_id,
-            source_type=source_type,
-            title=doc.title,
-            content=raw_text,
-            project_id=doc.project_id,
-            event_date=doc.event_date,
-            metadata={"author": doc.author, "source_url": doc.source_url, "mime_type": doc.mime_type},
-            pages=pages_list or None,
-            hinted_type=hinted,
-        )
-        analysis = process_document(nd, settings=engine_cfg)
-        doc.raw_text = analysis.normalized_text or doc.raw_text
-        if analysis.pages:
-            doc.pages_json = [{"page": p.page, "text": p.text} for p in analysis.pages]
-        doc.content_hash = analysis.content_hash
-        doc.metadata_json = {
-            **(doc.metadata_json or {}),
-            "classification": analysis.classification.model_dump(),
-            "needs_review": analysis.needs_review,
-            "warnings": analysis.warnings,
-            "summary": analysis.summary.model_dump() if analysis.summary else None,
-        }
+    # Stage 2: extraction (if bytes stored in BYTEA and raw_text empty)
+    _set_stage("extraction")
+    doc.processing_status = "processing"
+    db.flush()
 
-        if not analysis.chunks:
-            doc.processing_status = "completed"
-            job.status = "skipped"
-            job.stage = "completed"
-            job.error = "; ".join(analysis.warnings) if analysis.warnings else "No extractable text"
-            job.updated_at = datetime.now(timezone.utc)
-            db.flush()
-            return job
+    raw_text = doc.raw_text or ""
+    pages_list = [PageText(**p) for p in (doc.pages_json or []) if isinstance(p, dict) and "text" in p]
+    if not raw_text and not pages_list and doc.storage_uri:
+        from ai_engine.ingestion.extract import extract_text
 
-        # Stage 5: embedding (batched 384-d FastEmbed ONNX / cached)
-        job.stage = "embedding"
-        db.flush()
-        emb_info = get_embedding_info(engine_cfg)
-        chunk_texts = [f"{doc.title}\n{ch.content}" for ch in analysis.chunks]
-        vectors = embed_texts(chunk_texts, settings=engine_cfg)
+        blob_bytes = get_storage_provider(cfg).get(db, organization_id=doc.organization_id, document_id=doc.id)
+        if blob_bytes is not None:
+            fname = str(doc.metadata_json.get("filename") or doc.title)
+            extracted = extract_text(blob_bytes, filename=fname, mime_type=doc.mime_type)
+            raw_text = extracted.text
+            pages_list = extracted.pages
+            doc.raw_text = raw_text
+            doc.pages_json = [{"page": p.page, "text": p.text} for p in pages_list]
 
-        # If this document supersedes an older version of the same source item, link prior chunk 0.
-        prior_doc_chunk0_id: UUID | None = None
-        if doc.supersedes_document_id is not None:
-            prior_ku = db.scalar(
-                select(KnowledgeUnit)
-                .where(KnowledgeUnit.document_id == doc.supersedes_document_id, KnowledgeUnit.chunk_index == 0)
-            )
-            if prior_ku is not None:
-                prior_doc_chunk0_id = prior_ku.id
-                prior_ku.status = "superseded"
-                prior_ku.valid_to = doc.event_date or now
+    # Stage 3 & 4: classification, entity extraction, chunking (pure AI module call)
+    _set_stage("classification")
+    hinted = (job.payload_json or {}).get("hinted_type")
+    nd = NormalizedDocument(
+        document_id=doc.id,
+        organization_id=doc.organization_id,
+        source_type=source_type,
+        title=doc.title,
+        content=raw_text,
+        project_id=doc.project_id,
+        event_date=doc.event_date,
+        metadata={"author": doc.author, "source_url": doc.source_url, "mime_type": doc.mime_type},
+        pages=pages_list or None,
+        hinted_type=hinted,
+    )
+    analysis = process_document(nd, settings=engine_cfg)
+    doc.raw_text = analysis.normalized_text or doc.raw_text
+    if analysis.pages:
+        doc.pages_json = [{"page": p.page, "text": p.text} for p in analysis.pages]
+    doc.content_hash = analysis.content_hash
+    doc.metadata_json = {
+        **(doc.metadata_json or {}),
+        "classification": analysis.classification.model_dump(),
+        "needs_review": analysis.needs_review,
+        "warnings": analysis.warnings,
+        "summary": analysis.summary.model_dump() if analysis.summary else None,
+    }
 
-        # Stage 6: storage (persist knowledge units, entities, events, decisions)
-        job.stage = "storage"
-        entity_records: list[EntityRecord] = []
-        entity_keys: list[str] = []
-        for ent in analysis.entities:
-            norm = (ent.normalized_value or ent.name).lower()[:250]
-            entity_keys.append(entity_key(ent))
-            rec = db.scalar(
-                select(EntityRecord).where(
-                    EntityRecord.organization_id == doc.organization_id,
-                    EntityRecord.entity_type == ent.type,
-                    EntityRecord.normalized_name == norm,
-                )
-            )
-            if rec is None:
-                rec = EntityRecord(
-                    organization_id=doc.organization_id,
-                    name=ent.name[:250],
-                    normalized_name=norm,
-                    entity_type=ent.type,
-                )
-                db.add(rec)
-                db.flush()
-            entity_records.append(rec)
-
-        created_units: list[KnowledgeUnit] = []
-        for ch, vec in zip(analysis.chunks, vectors, strict=True):
-            ku = KnowledgeUnit(
-                organization_id=doc.organization_id,
-                document_id=doc.id,
-                project_id=doc.project_id,
-                knowledge_type=ch.knowledge_type or analysis.classification.primary_type,
-                content=ch.content,
-                chunk_index=ch.chunk_index,
-                embedding=vec,
-                embedding_model=emb_info.model,
-                embedding_revision=emb_info.revision,
-                content_hash=analysis.content_hash,
-                event_date=doc.event_date,
-                valid_from=doc.event_date or now,
-                status="current",
-                outcome=analysis.outcome.outcome,
-                supersedes_id=prior_doc_chunk0_id if ch.chunk_index == 0 else None,
-                metadata_json={
-                    "title": doc.title,
-                    "page": ch.page,
-                    "section": ch.section,
-                    "char_start": ch.char_start,
-                    "char_end": ch.char_end,
-                    "url": doc.source_url,
-                    "token_count": ch.token_count,
-                    "needs_review": analysis.needs_review,
-                },
-            )
-            db.add(ku)
-            db.flush()
-            created_units.append(ku)
-
-            for er in entity_records:
-                db.add(KnowledgeEntity(knowledge_id=ku.id, entity_id=er.id, extraction_confidence=0.85))
-        db.flush()
-
-        primary_ku = created_units[0]
-        if prior_doc_chunk0_id is not None:
-            db.add(
-                Relationship(
-                    organization_id=doc.organization_id,
-                    source_knowledge_id=primary_ku.id,
-                    target_knowledge_id=prior_doc_chunk0_id,
-                    relationship_type="supersedes",
-                    confidence=1.0,
-                    explanation="Updated version of the same source document (new content hash).",
-                    requires_human_review=False,
-                )
-            )
-
-        # Timeline event
-        db.add(
-            Event(
-                organization_id=doc.organization_id,
-                knowledge_id=primary_ku.id,
-                document_id=doc.id,
-                project_id=doc.project_id,
-                event_type=primary_ku.knowledge_type,
-                title=doc.title,
-                event_date=doc.event_date,
-                status="current",
-            )
-        )
-
-        # Decision record (if classified as decision)
-        new_decision: Decision | None = None
-        if primary_ku.knowledge_type == "decision":
-            stmt, rationale = _extract_decision_fields(doc.title, analysis.normalized_text)
-            owner_id = None
-            if doc.author:
-                owner = db.scalar(select(User).where(User.email == doc.author))
-                if owner is not None:
-                    owner_id = owner.id
-            new_decision = Decision(
-                organization_id=doc.organization_id,
-                project_id=doc.project_id,
-                knowledge_id=primary_ku.id,
-                owner_user_id=owner_id,
-                title=doc.title,
-                statement=stmt,
-                rationale=rationale,
-                decision_date=doc.event_date,
-                status="current",
-            )
-            db.add(new_decision)
-            db.flush()
-
-        # Stage 7: Memory evolution & Forgotten Knowledge Discovery
-        job.stage = "discovery"
-        db.flush()
-        _run_evolution_and_discovery(
-            db,
-            doc=doc,
-            primary_ku=primary_ku,
-            primary_vec=vectors[0],
-            entity_keys=entity_keys,
-            new_decision=new_decision,
-            settings=cfg,
-        )
-
-        # Anomaly check for project if incident or decision
-        if doc.project_id is not None and primary_ku.knowledge_type in {"incident", "decision"}:
-            _update_project_anomaly(db, organization_id=doc.organization_id, project_id=doc.project_id)
-
-        if source is not None:
-            source.last_sync_at = datetime.now(timezone.utc)
-            source.last_error = None
-
+    if not analysis.chunks:
         doc.processing_status = "completed"
-        job.status = "completed"
-        job.stage = "completed"
-        job.error = None
+        job.status = "skipped"
+        _set_stage("completed")
+        job.error = "; ".join(analysis.warnings) if analysis.warnings else "No extractable text"
         job.updated_at = datetime.now(timezone.utc)
         db.flush()
-        return job
+        return
 
-    except Exception as exc:
-        logger.exception("Ingestion job %s failed at stage=%s attempt=%s", job.id, job.stage, job.attempts)
-        now_err = datetime.now(timezone.utc)
-        job.error = f"{type(exc).__name__}: {exc}"[:1500]
-        job.updated_at = now_err
-        if job.attempts >= job.max_attempts:
-            job.status = "failed"
-            if job.document_id is not None:
-                doc = db.get(SourceDocument, job.document_id)
-                if doc is not None:
-                    doc.processing_status = "failed"
-        else:
-            backoff_seconds = (2**job.attempts) * 5
-            job.status = "queued"
-            job.next_run_at = now_err + timedelta(seconds=backoff_seconds)
+    # Stage 5: embedding (batched 384-d FastEmbed ONNX / cached)
+    _set_stage("embedding")
+    db.flush()
+    emb_info = get_embedding_info(engine_cfg)
+    chunk_texts = [f"{doc.title}\n{ch.content}" for ch in analysis.chunks]
+    vectors = embed_texts(chunk_texts, settings=engine_cfg)
+
+    # If this document supersedes an older version of the same source item, link prior chunk 0.
+    prior_doc_chunk0_id: UUID | None = None
+    if doc.supersedes_document_id is not None:
+        prior_ku = db.scalar(
+            select(KnowledgeUnit).where(
+                KnowledgeUnit.organization_id == doc.organization_id,
+                KnowledgeUnit.document_id == doc.supersedes_document_id,
+                KnowledgeUnit.chunk_index == 0,
+            )
+        )
+        if prior_ku is not None:
+            prior_doc_chunk0_id = prior_ku.id
+            prior_ku.status = "superseded"
+            prior_ku.valid_to = doc.event_date or now
+
+    # Stage 6: storage (persist knowledge units, entities, events, decisions)
+    _set_stage("storage")
+    entity_records: list[EntityRecord] = []
+    entity_keys: list[str] = []
+    for ent in analysis.entities:
+        norm = (ent.normalized_value or ent.name).lower()[:250]
+        entity_keys.append(entity_key(ent))
+        rec = db.scalar(
+            select(EntityRecord).where(
+                EntityRecord.organization_id == doc.organization_id,
+                EntityRecord.entity_type == ent.type,
+                EntityRecord.normalized_name == norm,
+            )
+        )
+        if rec is None:
+            rec = EntityRecord(
+                organization_id=doc.organization_id,
+                name=ent.name[:250],
+                normalized_name=norm,
+                entity_type=ent.type,
+            )
+            db.add(rec)
+            db.flush()
+        entity_records.append(rec)
+
+    created_units: list[KnowledgeUnit] = []
+    for ch, vec in zip(analysis.chunks, vectors, strict=True):
+        ku = KnowledgeUnit(
+            organization_id=doc.organization_id,
+            document_id=doc.id,
+            project_id=doc.project_id,
+            knowledge_type=ch.knowledge_type or analysis.classification.primary_type,
+            content=ch.content,
+            chunk_index=ch.chunk_index,
+            embedding=vec,
+            embedding_model=emb_info.model,
+            embedding_revision=emb_info.revision,
+            content_hash=analysis.content_hash,
+            event_date=doc.event_date,
+            valid_from=doc.event_date or now,
+            status="current",
+            outcome=analysis.outcome.outcome,
+            supersedes_id=prior_doc_chunk0_id if ch.chunk_index == 0 else None,
+            metadata_json={
+                "title": doc.title,
+                "page": ch.page,
+                "section": ch.section,
+                "char_start": ch.char_start,
+                "char_end": ch.char_end,
+                "url": doc.source_url,
+                "token_count": ch.token_count,
+                "needs_review": analysis.needs_review,
+            },
+        )
+        db.add(ku)
         db.flush()
+        created_units.append(ku)
+
+        for er in entity_records:
+            db.add(KnowledgeEntity(knowledge_id=ku.id, entity_id=er.id, extraction_confidence=0.85))
+    db.flush()
+
+    primary_ku = created_units[0]
+    if prior_doc_chunk0_id is not None:
+        db.add(
+            Relationship(
+                organization_id=doc.organization_id,
+                source_knowledge_id=primary_ku.id,
+                target_knowledge_id=prior_doc_chunk0_id,
+                relationship_type="supersedes",
+                confidence=1.0,
+                explanation="Updated version of the same source document (new content hash).",
+                requires_human_review=False,
+            )
+        )
+
+    # Timeline event
+    db.add(
+        Event(
+            organization_id=doc.organization_id,
+            knowledge_id=primary_ku.id,
+            document_id=doc.id,
+            project_id=doc.project_id,
+            event_type=primary_ku.knowledge_type,
+            title=doc.title,
+            event_date=doc.event_date,
+            status="current",
+        )
+    )
+
+    # Decision record (if classified as decision)
+    new_decision: Decision | None = None
+    if primary_ku.knowledge_type == "decision":
+        stmt, rationale = _extract_decision_fields(doc.title, analysis.normalized_text)
+        owner_id = None
+        if doc.author:
+            owner = db.scalar(select(User).where(User.email == doc.author))
+            if owner is not None:
+                owner_id = owner.id
+        new_decision = Decision(
+            organization_id=doc.organization_id,
+            project_id=doc.project_id,
+            knowledge_id=primary_ku.id,
+            owner_user_id=owner_id,
+            title=doc.title,
+            statement=stmt,
+            rationale=rationale,
+            decision_date=doc.event_date,
+            status="current",
+        )
+        db.add(new_decision)
+        db.flush()
+
+    # Stage 7: Memory evolution & Forgotten Knowledge Discovery
+    _set_stage("discovery")
+    db.flush()
+    _run_evolution_and_discovery(
+        db,
+        doc=doc,
+        primary_ku=primary_ku,
+        primary_vec=vectors[0],
+        entity_keys=entity_keys,
+        new_decision=new_decision,
+        settings=cfg,
+    )
+
+    # Anomaly check for project if incident or decision
+    if doc.project_id is not None and primary_ku.knowledge_type in {"incident", "decision"}:
+        _update_project_anomaly(db, organization_id=doc.organization_id, project_id=doc.project_id)
+
+    if source is not None:
+        source.last_sync_at = datetime.now(timezone.utc)
+        source.last_error = None
+
+    doc.processing_status = "completed"
+    job.status = "completed"
+    _set_stage("completed")
+    job.error = None
+    job.updated_at = datetime.now(timezone.utc)
+    db.flush()
+
+
+def process_job(db: Session, job: IngestionJob, settings: Settings | None = None) -> IngestionJob:
+    """Execute full ingestion pipeline atomically for one claimed job.
+
+    Transaction semantics:
+    - All processing side effects (KnowledgeUnit, EntityRecord, KnowledgeEntity, Relationship,
+      Event, Decision, DiscoveryRun, DiscoveryCandidateRecord, AnomalyEvent, SourceDocument updates)
+      run inside a PostgreSQL SAVEPOINT (`db.begin_nested()`).
+    - On ANY error inside the pipeline, the SAVEPOINT rolls back completely so zero partial
+      processing rows survive.
+    - The outer transaction then records ONLY the durable retry/failure state on `ingestion_jobs`
+      (and terminal `failed` status on `source_documents` once `attempts >= max_attempts`),
+      preserving `attempts` and exponential backoff.
+    """
+    cfg = settings or get_settings()
+    job_id = job.id
+    org_id = job.organization_id
+    doc_id = job.document_id
+    set_tenant_context(db, org_id)
+    stage_tracker = [job.stage or "extraction"]
+
+    try:
+        with db.begin_nested():
+            _persist_document_pipeline(db, job=job, cfg=cfg, stage_tracker=stage_tracker)
         return job
+    except Exception as exc:
+        logger.exception("Ingestion job %s failed at stage=%s attempt=%s", job_id, stage_tracker[0], job.attempts)
+        # SAVEPOINT has already rolled back all partial processing writes.
+        # Refresh ORM objects in the clean outer transaction and persist retry/failure state.
+        db.expire_all()
+        set_tenant_context(db, org_id)
+        fresh_job = db.scalar(
+            select(IngestionJob).where(
+                IngestionJob.id == job_id,
+                IngestionJob.organization_id == org_id,
+            )
+        )
+        if fresh_job is None:
+            raise
+        now_err = datetime.now(timezone.utc)
+        fresh_job.stage = stage_tracker[0]
+        fresh_job.error = f"{type(exc).__name__}: {exc}"[:1500]
+        fresh_job.updated_at = now_err
+
+        fresh_doc = (
+            db.scalar(
+                select(SourceDocument).where(
+                    SourceDocument.id == doc_id,
+                    SourceDocument.organization_id == org_id,
+                )
+            )
+            if doc_id is not None
+            else None
+        )
+        if fresh_job.attempts >= fresh_job.max_attempts:
+            fresh_job.status = "failed"
+            if fresh_doc is not None:
+                fresh_doc.processing_status = "failed"
+        else:
+            backoff_seconds = (2**fresh_job.attempts) * 5
+            fresh_job.status = "queued"
+            fresh_job.next_run_at = now_err + timedelta(seconds=backoff_seconds)
+            if fresh_doc is not None:
+                fresh_doc.processing_status = "queued"
+        db.flush()
+        return fresh_job
 
 
 def _run_evolution_and_discovery(
@@ -643,13 +761,31 @@ def _update_project_anomaly(db: Session, *, organization_id: UUID, project_id: U
 
 
 def drain_pending_jobs(db: Session, settings: Settings | None = None, limit: int = 50) -> int:
-    """Synchronous helper used by seed scripts and tests to process all currently due jobs."""
+    """Synchronous helper used by seed scripts and tests to process all currently due jobs.
+
+    Uses two distinct committed transactions per job (claim commit -> atomic attempt commit),
+    mirroring the production BackgroundJobWorker loop.
+    """
     processed = 0
     while processed < limit:
         job = claim_next_job(db)
         if job is None:
             break
-        process_job(db, job, settings=settings)
+        job_id = job.id
+        org_id = job.organization_id
+        # Commit Transaction 1 (durable claim + attempts increment) before processing starts.
+        db.commit()
+
+        # Transaction 2 (atomic processing attempt inside SAVEPOINT).
+        set_tenant_context(db, org_id)
+        claimed = db.scalar(
+            select(IngestionJob).where(
+                IngestionJob.id == job_id,
+                IngestionJob.organization_id == org_id,
+            )
+        )
+        if claimed is not None:
+            process_job(db, claimed, settings=settings)
         db.commit()
         processed += 1
     return processed
