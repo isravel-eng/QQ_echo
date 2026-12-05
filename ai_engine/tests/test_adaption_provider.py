@@ -191,7 +191,8 @@ def test_adaption_plain_text_output_is_accepted_but_not_trusted_as_cited() -> No
 
     # No model-generated citation means the orchestrator must not claim this is supported.
     answer = generate_answer("How was pool exhaustion resolved?", ctx, provider=provider)
-    assert answer.provider.mode == "mock" or answer.provider.fallback_used is False
+    assert answer.provider.name == "adaption"
+    assert answer.provider.fallback_used is False
     assert answer.insufficient_evidence is True
     assert answer.confidence == "insufficient"
     assert answer.citations == []
