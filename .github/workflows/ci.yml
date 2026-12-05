@@ -45,7 +45,7 @@ jobs:
           DATABASE_URL: postgresql+psycopg://echo:echo_dev_password@127.0.0.1:5433/echo_db
           EMBEDDING_PROVIDER: fastembed
           LLM_PROVIDER: mock
-        run: pytest -c pyproject.toml ai_engine/tests backend/tests -v
+        run: python -m pytest -c pyproject.toml ai_engine/tests backend/tests -v
 
   frontend-tests:
     runs-on: ubuntu-latest
