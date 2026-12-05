@@ -9,26 +9,39 @@
   - **Recommended (>30 day demo)**: External **Neon Free** PostgreSQL 17 with `pgvector` (select Singapore region if available). Check live Neon Free quotas in your dashboard.
   - **Short-lived option (<=30 days)**: **Render Postgres Free** (1 GB cap, **expires 30 days after creation**, no automated backups — see `infra/runbooks/database-backup-restore.md`).
 
-## Render Free Limitations to Expect
-- **512 MB RAM / 0.1 CPU**: FastEmbed ONNX MiniLM uses ~353 MB total RSS in our local benchmark (lazy-loaded on first embed request, not at process boot).
+## Render Free Limitations & Measured Memory Profile
+- **512 MB RAM / 0.1 CPU**: Measured locally on Python 3.12 with lazy-loaded FastEmbed ONNX (`sentence-transformers/all-MiniLM-L6-v2`, single worker, `INSTALL_GEMINI=false`):
+  - FastAPI cold import / boot RSS: **`163.9 MB`** (`2.35s`, embedding model NOT loaded at startup)
+  - RSS after first lazy FastEmbed inference (cached model): **`303.3 MB`** (`684.6 ms` first embed; `0.08 ms` cached)
+  - Full 7-doc evaluation script RSS: **`333.4 MB`**
+  - **Headroom caveat:** Although steady-state RSS (~303–334 MB) fits within 512 MB, first-ever HuggingFace ONNX model download (~90 MB) after a cold redeploy or concurrent large PDF extraction can temporarily spike closer to 400–460 MB. Keep `--workers 1`, `EMBEDDING_BATCH_SIZE=8`, and `MAX_UPLOAD_SIZE_MB=5`.
 - **Idle spin-down & cold start**: Spins down after 15 minutes of inactivity; first request after spin-down takes ~45–60 seconds.
 - **Ephemeral filesystem**: Uploaded original files are persisted in PostgreSQL `document_blobs` (`BYTEA`, 5 MB cap) so they survive restarts/redeploys.
 - **750 free instance-hours / workspace / month**.
+- **PostgreSQL RLS role note**: Migration `0002_rls_hardening` enables `FORCE ROW LEVEL SECURITY`, so non-superuser table-owner logins on Neon Free or Render Postgres Free enforce fail-closed tenant isolation. Confirm `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user;` returns `f | f`.
+
+## Non-Deploy Pre-Flight Validation
+Validate `render.yaml` and `backend/Dockerfile` locally without creating any Render resources:
+```powershell
+.\.venv\Scripts\python.exe scripts/validate_render_blueprint.py
+docker build -f backend/Dockerfile -t echo-api:audit .
+```
 
 ## Manual Deployment Steps (Only When You Approve)
-1. Provision your PostgreSQL 17 database (Neon Free or Render Postgres Free), enable `CREATE EXTENSION IF NOT EXISTS vector;`, and copy the TLS connection string (`DATABASE_URL`).
-2. Push this repository to GitHub (`https://github.com/isravel-eng/QQ_echo.git`).
-3. In Render Dashboard -> **New + -> Blueprint** -> connect the GitHub repo -> review `render.yaml` (confirm `plan: free` on `echo-api` and `runtime: static` on `echo-frontend`).
-4. Set secret/environment variables in Render Dashboard (NEVER commit to Git):
-   - On `echo-api`: `DATABASE_URL`, `CORS_ORIGINS=https://<your-echo-frontend>.onrender.com`, and optionally `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL` (synthetic data only). `JWT_SECRET_KEY` and `WEBHOOK_SECRET` auto-generate via `render.yaml`.
-   - On `echo-frontend`: `VITE_API_BASE_URL=https://<your-echo-api>.onrender.com/api/v1`.
-5. Run migrations & seed once via Render Shell (or locally pointing `DATABASE_URL` at the remote DB):
+1. Provision your PostgreSQL 17 database manually (Neon Free in Singapore recommended, or Render Postgres Free), enable `CREATE EXTENSION IF NOT EXISTS vector;`, and copy the TLS connection string (`DATABASE_URL`).
+2. Push your verified `main` branch to GitHub (`https://github.com/isravel-eng/QQ_echo.git`).
+3. In Render Dashboard -> **New + -> Blueprint** -> connect the GitHub repo -> review `render.yaml` (confirm `plan: free` on `echo-api`, `runtime: static` on `echo-frontend`, zero paid workers, zero disks, zero auto-databases).
+4. Set environment variables in Render Dashboard (NEVER commit secrets to Git):
+   - On `echo-api`: `DATABASE_URL` (TLS), `CORS_ORIGINS=https://<exact-echo-frontend-hostname>.onrender.com` (exact origin, **no trailing slash**, no wildcards), and optionally `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL` (synthetic data only; set Docker build arg `INSTALL_GEMINI=true` if enabling live Gemini). `JWT_SECRET_KEY` and `WEBHOOK_SECRET` auto-generate via `render.yaml`.
+   - On `echo-frontend`: `VITE_API_BASE_URL=https://<exact-echo-api-hostname>.onrender.com/api/v1`.
+5. Run migrations & idempotent synthetic seed once via Render Shell (or locally pointing `DATABASE_URL` at the remote DB):
    ```bash
    alembic -c backend/alembic.ini upgrade head
    python backend/scripts/seed_demo.py
    ```
-6. Run post-deploy smoke checks:
-   - `GET https://<api>/health` -> `200 {"status":"healthy",...}`
-   - `GET https://<api>/ready` -> `200 {"status":"ready","database":true,"pgvector":true,"migrations":true,...}`
-   - Verify CORS permits only `https://<frontend>`
-   - Upload `sample_data/orion_capacity_review.md` and confirm it remains readable after a service restart.
+6. Run manual post-deploy smoke checks (also see `infra/runbooks/database-backup-restore.md` for regular backups):
+   - `GET https://<api>/health` -> `200 {"status":"healthy","service":"echo-api","version":"1.0.0"}`
+   - `GET https://<api>/ready` -> `200 {"status":"ready","database":true,"pgvector":true,"migrations":true,"worker":{"enabled":true,"running":true}}`
+   - Verify CORS permits only `https://<frontend>` (no wildcard `*`)
+   - Sign in on `https://<frontend>/login` via the seeded demo quick-fill button (`admin@echo.demo` / `echo-demo-2026`)
+   - Verify Atlas -> Orion discovery appears, open Evidence Viewer, submit feedback, and upload `sample_data/orion_capacity_review.md` to confirm BYTEA persistence across service restarts.

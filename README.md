@@ -45,8 +45,9 @@ Open `http://localhost:5173` and sign in with a seeded synthetic demo account (`
 
 ## Verification Commands
 ```powershell
-# Python lint + AI Engine & Backend integration tests (against real PostgreSQL 17 + pgvector)
+# Python lint, Blueprint validation, and AI Engine + Backend tests (real PostgreSQL 17 + pgvector)
 .\.venv\Scripts\ruff.exe check ai_engine backend scripts
+.\.venv\Scripts\python.exe scripts/validate_render_blueprint.py
 .\.venv\Scripts\python.exe -m pytest -c pyproject.toml ai_engine/tests backend/tests -v
 
 # AI Evaluation Benchmark (real FastEmbed MiniLM 384-d ONNX)

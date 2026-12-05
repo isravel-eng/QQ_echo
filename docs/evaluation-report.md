@@ -13,9 +13,10 @@ $env:PYTHONPATH = "ai_engine"
 | Metric | Measured Value | Notes |
 |---|---|---|
 | Embedding model & dim | `sentence-transformers/all-MiniLM-L6-v2` (384-d, ONNX CPU) | Verified 384 finite L2-normalized floats |
-| Cold embedding latency (7 chunks, cached model on disk) | `711.01 ms` | First-ever HF Hub download took ~110s |
-| Cached embedding latency (7 chunks) | `0.09 ms` | LRU cache keyed by `(sha256, revision)` |
-| Process RSS memory (before -> after FastEmbed load) | `128.3 MB -> 333.1 MB` (`+204.8 MB`) | Fits within Render Free 512 MB RAM ceiling |
+| Cold embedding latency (7 chunks, cached model on disk) | `893.69 ms` | First-ever HF Hub download took ~110s |
+| Cached embedding latency (7 chunks) | `0.08 ms` | LRU cache keyed by `(sha256, revision)` |
+| Evaluation process RSS (before -> after FastEmbed load) | `128.4 MB -> 333.4 MB` (`+205.0 MB`) | Fits within Render Free 512 MB RAM ceiling |
+| FastAPI app RSS (boot -> after first lazy FastEmbed call) | `163.9 MB -> 303.3 MB` (`boot 2346 ms`, `embed 685 ms`) | Lazy model load keeps startup lean |
 | Rule-based classification accuracy | `5 / 7` (`71.43%`) | Uncalibrated rules baseline; uncertain cases set `needs_review=True` |
 | Forgotten Knowledge Discovery **Hit@1 (Atlas -> Orion)** | **100% (`true`)** | Top match: `Project Orion` IR-204 |
 | Top match `relevance_score` | `0.5678` | `S=0.694`, `K=0.2218`, `E=0.8173`, `G=0.5167` |
@@ -26,7 +27,7 @@ $env:PYTHONPATH = "ai_engine"
 | Citation validity rate | `3 / 3` (`100%`) | Every citation verified verbatim against stored chunk text |
 | Memory evolution: ADR-029 vs ADR-014 | `supersedes` (`conflict=False`) | Preserves ADR-014 as historically valid |
 | Memory evolution: ADR-031 vs ADR-029 | `contradicts` (`requires_human_review=True`) | Flags opposing PgBouncer/pool_size directive for human review |
-| Anomaly rules baseline (simulated spike) | `is_anomaly=True`, `score=0.7926`, `severity=high` | Isolation Forest skipped on sparse data; runs experimentally when `>= 8` windows exist |
+| Anomaly rules baseline (`rules-baseline-v1.1`, simulated spike) | `is_anomaly=True`, `score=0.7926`, `severity=high` | Windowed `event_date` features + deterministic repeat signatures; returns `insufficient_history` when no prior comparison window exists; Isolation Forest skipped unless `>= 8` windows exist; **no separately trained external anomaly artifact is placed or loaded** |
 
 ## Known Limitations
 - Weights (`0.45 / 0.25 / 0.15 / 0.15`) are initial configurable proposals calibrated on the small synthetic corpus, not empirically validated on production enterprise logs.
