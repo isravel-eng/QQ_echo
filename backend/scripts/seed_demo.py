@@ -1,7 +1,7 @@
 """Deterministic idempotent seed script for the synthetic Orion / Atlas / Nova demo scenario.
 
-Safe to re-run repeatedly: skips already-seeded users, projects, sources, and documents via
-idempotency keys and processes all queued jobs synchronously so the full demo is ready immediately.
+Safe to re-run repeatedly: repairs the documented demo credentials, preserves seeded users/projects,
+and processes queued documents idempotently so the full demo is ready immediately.
 """
 
 from __future__ import annotations
@@ -57,6 +57,12 @@ def seed_demo(db: Session, settings: Settings | None = None) -> dict:
             user = User(id=uid, email=email, name=name, password_hash=hash_password(DEMO_PASSWORD), is_active=True)
             db.add(user)
             db.flush()
+        else:
+            # Keep the password advertised by /auth/demo-users and the UI quick-fill
+            # synchronized even when an older seed already created this account.
+            user.name = name
+            user.password_hash = hash_password(DEMO_PASSWORD)
+            user.is_active = True
         user_ids[role] = user.id
         mem = db.scalar(
             select(Membership).where(Membership.organization_id == org.id, Membership.user_id == user.id)
@@ -64,6 +70,8 @@ def seed_demo(db: Session, settings: Settings | None = None) -> dict:
         if mem is None:
             db.add(Membership(organization_id=org.id, user_id=user.id, role=role))
             db.flush()
+        else:
+            mem.role = role
 
     for p in corpus["projects"]:
         pid = UUID(p["id"])
