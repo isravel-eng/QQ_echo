@@ -287,7 +287,8 @@ class DiscoveryResult(_Model):
 # ---------------------------------------------------------------- anomaly
 class AnomalyFeatures(_Model):
     incident_count: float = 0
-    previous_incident_average: float = 0
+    previous_incident_average: float | None = None
+    prior_windows_observed: int = 0
     repeated_issue_ratio: float = 0
     unresolved_incidents: float = 0
     decision_reversal_count: float = 0
@@ -310,6 +311,7 @@ class AnomalyResult(_Model):
     model_version: str
     feature_window: str
     method: Literal["rules_baseline", "isolation_forest_experimental"] = "rules_baseline"
+    baseline_status: Literal["sufficient_history", "insufficient_history"] = "sufficient_history"
     experimental: dict[str, Any] | None = None
     note: str = "Ranking score from a transparent rules baseline; not a probability of failure."
 

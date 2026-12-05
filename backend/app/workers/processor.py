@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
+from ai_engine.anomaly.features import build_incident_signature, compute_repeated_issue_ratio
 from ai_engine.ingestion.entities import entity_key
 from ai_engine.schemas.contracts import (
     AccessPermissions,
@@ -712,49 +713,159 @@ def _run_evolution_and_discovery(
     db.flush()
 
 
-def _update_project_anomaly(db: Session, *, organization_id: UUID, project_id: UUID) -> None:
-    """Compute windowed numerical features for the project and persist an AnomalyEvent if elevated."""
-    incidents = db.scalars(
+def derive_project_anomaly_features(
+    db: Session,
+    *,
+    organization_id: UUID,
+    project_id: UUID,
+    window_days: int = 30,
+    reference_date: datetime | None = None,
+    max_prior_windows: int = 3,
+) -> tuple[AnomalyFeatures, dict[str, object]]:
+    """Derive bounded windowed numerical anomaly features from real stored evidence.
+
+    - Anchors the current window `(ref_date - window_days, ref_date]` on `event_date`.
+    - Deduplicates multi-chunk incident reports by `document_id` so one document = one incident.
+    - Computes `previous_incident_average` ONLY from observed prior `window_days`-day windows
+      that overlap the project's earliest dated record; returns `None` (`insufficient_history`)
+      when no prior window exists (never invents `1.0`).
+    - Computes `repeated_issue_ratio` deterministically from normalized incident entity/token
+      signatures in the current window (never from discovery candidate counts).
+    """
+    dated_units = db.scalars(
         select(KnowledgeUnit).where(
             KnowledgeUnit.organization_id == organization_id,
             KnowledgeUnit.project_id == project_id,
-            KnowledgeUnit.knowledge_type == "incident",
+            KnowledgeUnit.event_date.is_not(None),
         )
     ).all()
-    if not incidents:
-        return
-    unresolved = sum(1 for k in incidents if k.outcome != "resolved")
-    reversals = int(
-        db.scalar(
-            select(func.count(Relationship.id))
-            .join(KnowledgeUnit, KnowledgeUnit.id == Relationship.source_knowledge_id)
-            .where(
-                Relationship.organization_id == organization_id,
-                KnowledgeUnit.project_id == project_id,
-                Relationship.relationship_type.in_(["supersedes", "contradicts"]),
-            )
+
+    if not dated_units:
+        return (
+            AnomalyFeatures(
+                incident_count=0.0,
+                previous_incident_average=None,
+                prior_windows_observed=0,
+                repeated_issue_ratio=0.0,
+                unresolved_incidents=0.0,
+                decision_reversal_count=0.0,
+            ),
+            {"window_start": None, "window_end": None, "baseline_status": "insufficient_history"},
         )
-        or 0
+
+    def _utc(dt: datetime) -> datetime:
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+    earliest_date = min(_utc(u.event_date) for u in dated_units if u.event_date is not None)
+    latest_date = max(_utc(u.event_date) for u in dated_units if u.event_date is not None)
+    ref = _utc(reference_date) if reference_date is not None else latest_date
+    win_delta = timedelta(days=window_days)
+    win_start = ref - win_delta
+
+    # Group incident chunks by document_id so a multi-chunk incident report counts as ONE incident.
+    incident_docs: dict[UUID, list[KnowledgeUnit]] = {}
+    for ku in dated_units:
+        if ku.knowledge_type == "incident" and ku.event_date is not None:
+            incident_docs.setdefault(ku.document_id, []).append(ku)
+
+    current_doc_ids: list[UUID] = []
+    current_unresolved = 0
+    prior_doc_dates: list[datetime] = []
+
+    for doc_id, chunks in incident_docs.items():
+        doc_date = max(_utc(c.event_date) for c in chunks if c.event_date is not None)
+        if win_start < doc_date <= ref:
+            current_doc_ids.append(doc_id)
+            if not any(c.outcome == "resolved" for c in chunks):
+                current_unresolved += 1
+        elif doc_date <= win_start:
+            prior_doc_dates.append(doc_date)
+
+    # Previous comparison windows: only count windows covered by the project's actual history!
+    prior_window_counts: list[int] = []
+    for k in range(1, max_prior_windows + 1):
+        p_end = ref - (win_delta * k)
+        p_start = ref - (win_delta * (k + 1))
+        if earliest_date <= p_end:
+            cnt = sum(1 for d in prior_doc_dates if p_start < d <= p_end)
+            prior_window_counts.append(cnt)
+
+    prev_avg: float | None = (
+        round(sum(prior_window_counts) / len(prior_window_counts), 4) if prior_window_counts else None
     )
-    disc_matches = int(
-        db.scalar(
-            select(func.count(DiscoveryCandidateRecord.id))
-            .join(KnowledgeUnit, KnowledgeUnit.id == DiscoveryCandidateRecord.trigger_knowledge_id)
+
+    # Deterministic repeated-issue ratio on current-window incidents (entity + token fingerprints).
+    signatures = []
+    if current_doc_ids:
+        cur_ku_ids = [ku.id for did in current_doc_ids for ku in incident_docs[did]]
+        ent_rows = db.execute(
+            select(KnowledgeEntity.knowledge_id, EntityRecord.entity_type, EntityRecord.normalized_name)
+            .join(EntityRecord, EntityRecord.id == KnowledgeEntity.entity_id)
             .where(
-                DiscoveryCandidateRecord.organization_id == organization_id,
-                KnowledgeUnit.project_id == project_id,
+                KnowledgeEntity.knowledge_id.in_(cur_ku_ids),
+                EntityRecord.organization_id == organization_id,
             )
+        ).all()
+        ents_by_ku: dict[UUID, list[str]] = {}
+        for kid, etype, norm in ent_rows:
+            ents_by_ku.setdefault(kid, []).append(f"{etype}:{norm}")
+
+        for did in current_doc_ids:
+            chunks = incident_docs[did]
+            doc_ents: list[str] = []
+            for ch in chunks:
+                doc_ents.extend(ents_by_ku.get(ch.id, []))
+            combined_text = " ".join(ch.content for ch in chunks)
+            signatures.append(build_incident_signature(doc_ents, combined_text))
+
+    rep_ratio = compute_repeated_issue_ratio(signatures)
+
+    # Windowed decision reversals: supersedes/contradicts edges involving project decision units in current window.
+    cur_decision_ku_ids = [
+        ku.id
+        for ku in dated_units
+        if ku.knowledge_type == "decision" and ku.event_date is not None and win_start < _utc(ku.event_date) <= ref
+    ]
+    reversals = 0
+    if cur_decision_ku_ids:
+        reversals = int(
+            db.scalar(
+                select(func.count(Relationship.id)).where(
+                    Relationship.organization_id == organization_id,
+                    Relationship.source_knowledge_id.in_(cur_decision_ku_ids),
+                    Relationship.relationship_type.in_(["supersedes", "contradicts"]),
+                )
+            )
+            or 0
         )
-        or 0
-    )
-    rep_ratio = min(1.0, disc_matches / max(1, len(incidents)))
+
     features = AnomalyFeatures(
-        incident_count=float(len(incidents)),
-        previous_incident_average=1.0,
-        repeated_issue_ratio=round(rep_ratio, 3),
-        unresolved_incidents=float(unresolved),
+        incident_count=float(len(current_doc_ids)),
+        previous_incident_average=prev_avg,
+        prior_windows_observed=len(prior_window_counts),
+        repeated_issue_ratio=rep_ratio,
+        unresolved_incidents=float(current_unresolved),
         decision_reversal_count=float(reversals),
     )
+    meta: dict[str, object] = {
+        "window_start": win_start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "window_end": ref.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "prior_window_counts": prior_window_counts,
+        "baseline_status": "sufficient_history" if prev_avg is not None else "insufficient_history",
+    }
+    return features, meta
+
+
+def _update_project_anomaly(db: Session, *, organization_id: UUID, project_id: UUID) -> None:
+    """Compute bounded windowed numerical features for the project and persist an AnomalyEvent if elevated."""
+    features, meta = derive_project_anomaly_features(
+        db,
+        organization_id=organization_id,
+        project_id=project_id,
+        window_days=30,
+    )
+    if features.incident_count == 0 and features.decision_reversal_count == 0:
+        return
     res = detect_anomaly(
         AnomalyInput(
             organization_id=organization_id,
@@ -768,7 +879,7 @@ def _update_project_anomaly(db: Session, *, organization_id: UUID, project_id: U
             AnomalyEvent(
                 organization_id=organization_id,
                 project_id=project_id,
-                feature_snapshot=features.model_dump(),
+                feature_snapshot={**features.model_dump(), **meta},
                 anomaly_score=res.anomaly_score,
                 severity=res.severity,
                 reason_codes=res.reason_codes,

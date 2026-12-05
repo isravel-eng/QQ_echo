@@ -1,16 +1,18 @@
 """Project anomaly detection: transparent rules baseline + experimental Isolation Forest.
 
-- Always runs the interpretable rules baseline on numerical aggregate features.
+- Always runs the interpretable rules baseline on numerical windowed aggregate features.
+- Distinguishes `sufficient_history` from `insufficient_history` when no prior comparison
+  window exists (`previous_incident_average is None`), never fabricating a baseline average.
 - Only fits Scikit-learn IsolationForest when >= 8 historical feature windows are supplied,
   and labels that output explicitly as `experimental`.
-- Scores are normalized into [0, 1] where higher = more anomalous; they are ranking signals,
-  never failure probabilities.
+- Scores are normalized into [0, 1] where higher = stronger deviation; they are assistive
+  ranking signals, never probabilities of failure.
 """
 
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from sklearn.ensemble import IsolationForest
@@ -18,26 +20,34 @@ from sklearn.ensemble import IsolationForest
 from ai_engine.anomaly.features import to_feature_vector
 from ai_engine.schemas.contracts import AnomalyInput, AnomalyResult
 
-RULES_VERSION = "rules-baseline-v1.0"
+RULES_VERSION = "rules-baseline-v1.1"
 IFOREST_VERSION = "isolation-forest-experimental-v1.0"
 MIN_HISTORY_FOR_IFOREST = 8
 
 
-def _rules_score(payload: AnomalyInput) -> tuple[float, list[str]]:
+def _rules_score(
+    payload: AnomalyInput,
+) -> tuple[float, list[str], Literal["sufficient_history", "insufficient_history"]]:
     f = payload.features
-    spike_ratio = f.incident_count / max(f.previous_incident_average, 1.0)
+    has_baseline = f.previous_incident_average is not None
+    baseline_status: Literal["sufficient_history", "insufficient_history"] = (
+        "sufficient_history" if has_baseline else "insufficient_history"
+    )
     reasons: list[str] = []
     score = 0.0
 
-    # 1. Incident frequency spike
-    if f.incident_count >= 5 and spike_ratio >= 2.0:
-        reasons.append("incident_frequency_spike")
-        score += min(0.40, 0.20 + 0.08 * (spike_ratio - 2.0))
-    elif f.incident_count >= 3 and spike_ratio >= 1.5:
-        reasons.append("elevated_incident_frequency")
-        score += 0.15
+    # 1. Incident frequency spike — ONLY evaluated when an actual prior comparison baseline exists!
+    if has_baseline:
+        prev_avg = max(0.0, float(f.previous_incident_average or 0.0))
+        spike_ratio = f.incident_count / max(prev_avg, 1.0)
+        if f.incident_count >= 5 and spike_ratio >= 2.0:
+            reasons.append("incident_frequency_spike")
+            score += min(0.40, 0.20 + 0.08 * (spike_ratio - 2.0))
+        elif f.incident_count >= 3 and spike_ratio >= 1.5:
+            reasons.append("elevated_incident_frequency")
+            score += 0.15
 
-    # 2. High repeated issue ratio
+    # 2. High repeated issue ratio (requires >= 2 incidents in window)
     if f.repeated_issue_ratio >= 0.50 and f.incident_count >= 2:
         reasons.append("high_repeated_issue_ratio")
         score += min(0.28, 0.14 + 0.28 * (f.repeated_issue_ratio - 0.50))
@@ -58,7 +68,7 @@ def _rules_score(payload: AnomalyInput) -> tuple[float, list[str]]:
         reasons.append("repeated_decision_reversals")
         score += 0.08
 
-    return round(max(0.0, min(1.0, score)), 4), reasons
+    return round(max(0.0, min(1.0, score)), 4), reasons, baseline_status
 
 
 def _severity(score: float) -> str:
@@ -77,7 +87,7 @@ def _run_experimental_iforest(payload: AnomalyInput) -> dict[str, Any] | None:
             "status": "skipped_insufficient_history",
             "required_windows": MIN_HISTORY_FOR_IFOREST,
             "available_windows": len(payload.history),
-            "note": "Isolation Forest is not trained on sparse hackathon data; using rules baseline.",
+            "note": "Isolation Forest is not trained on sparse data; using transparent rules baseline.",
         }
     X_train = np.vstack([to_feature_vector(h) for h in payload.history])
     X_cur = to_feature_vector(payload.features).reshape(1, -1)
@@ -104,17 +114,24 @@ def _run_experimental_iforest(payload: AnomalyInput) -> dict[str, Any] | None:
 
 def detect_anomaly(payload: AnomalyInput) -> AnomalyResult:
     """Detect organizational/project anomalies from numerical windowed features."""
-    # Validate numerical features up front.
     _ = to_feature_vector(payload.features)
-    rules_sc, reasons = _rules_score(payload)
+    rules_sc, reasons, baseline_status = _rules_score(payload)
     sev = _severity(rules_sc)
     exp = _run_experimental_iforest(payload)
 
     is_anom = rules_sc >= 0.45
-    method = "rules_baseline"
+    method: Literal["rules_baseline", "isolation_forest_experimental"] = "rules_baseline"
     model_version = RULES_VERSION
     if exp and exp.get("status") == "experimental" and exp.get("is_outlier") and rules_sc >= 0.25:
         reasons = list(dict.fromkeys([*reasons, "isolation_forest_outlier_experimental"]))
+
+    note = (
+        "Insufficient prior comparison windows to compute an incident frequency baseline; "
+        "only objective in-window signals were evaluated. Ranking score in [0, 1], not a probability of failure."
+        if baseline_status == "insufficient_history"
+        else "Anomaly score in [0, 1] from transparent numerical rules baseline "
+        "(higher = stronger deviation from historical baseline). Not a probability of failure."
+    )
 
     return AnomalyResult(
         project_id=payload.project_id,
@@ -125,9 +142,7 @@ def detect_anomaly(payload: AnomalyInput) -> AnomalyResult:
         model_version=model_version,
         feature_window=f"{payload.window_days}d",
         method=method,
+        baseline_status=baseline_status,
         experimental=exp,
-        note=(
-            "Anomaly score in [0, 1] from transparent numerical rules baseline "
-            "(higher = stronger deviation from historical baseline). Not a probability of failure."
-        ),
+        note=note,
     )
