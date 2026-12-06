@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileUp, Loader2, RefreshCw, Upload } from 'lucide-react';
+import { FileUp, RefreshCw, Upload } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorPanel } from '../components/ErrorPanel';
@@ -7,6 +7,9 @@ import { FileDropzone } from '../components/FileDropzone';
 import { JobProgress } from '../components/JobProgress';
 import { TableSkeleton } from '../components/LoadingSkeleton';
 import { StatusBadge } from '../components/StatusBadge';
+import { Button } from '../components/ui/Button';
+import { PageHeader } from '../components/ui/PageHeader';
+import { SectionHeader } from '../components/ui/SectionHeader';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import type {
@@ -111,29 +114,19 @@ export function DocumentsPage() {
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="border-b border-border pb-5">
-        <p className="text-[11px] font-medium tracking-wider text-ink-muted uppercase">
-          Knowledge Ingestion
-        </p>
-        <h1 className="editorial-heading mt-1 text-2xl sm:text-3xl font-semibold text-ink">
-          Documents &amp; Upload
-        </h1>
-        <p className="mt-1 text-sm text-ink-secondary">
-          Ingest project reports, postmortems, and notes into organizational memory and track asynchronous processing jobs.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Knowledge Ingestion"
+        title="Documents & Upload"
+        description="Ingest project reports, postmortems, and notes into organizational memory and track asynchronous processing jobs."
+      />
 
-      {/* Upload Form */}
-      <section aria-label="Upload document" className="card-surface rounded-md p-6">
+      {/* Upload Workspace */}
+      <section aria-label="Upload document" className="card-surface rounded-xl p-6">
         <form onSubmit={handleUploadSubmit} className="space-y-5" noValidate>
-          <div className="space-y-1">
-            <h2 className="editorial-heading text-lg font-semibold text-ink">
-              Upload Source Record
-            </h2>
-            <p className="text-xs text-ink-secondary">
-              Uploaded files are queued for text extraction, chunking, embedding, and cross-project discovery matching.
-            </p>
-          </div>
+          <SectionHeader
+            title="Upload Source Record"
+            description="Uploaded files are queued for text extraction, chunking, embedding, and cross-project discovery matching."
+          />
 
           <FileDropzone
             file={file}
@@ -156,7 +149,7 @@ export function DocumentsPage() {
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
                 disabled={isUploading}
-                className="mt-1.5 block w-full rounded border border-border-strong bg-surface px-2.5 py-2 text-xs text-ink"
+                className="echo-input mt-1.5 text-xs"
               >
                 <option value="">Unassigned / organization-wide</option>
                 {projectsQuery.data?.items.map((proj) => (
@@ -176,7 +169,7 @@ export function DocumentsPage() {
                 value={knowledgeType}
                 onChange={(e) => setKnowledgeType(e.target.value as KnowledgeType)}
                 disabled={isUploading}
-                className="mt-1.5 block w-full rounded border border-border-strong bg-surface px-2.5 py-2 text-xs text-ink"
+                className="echo-input mt-1.5 text-xs"
               >
                 {KNOWLEDGE_TYPE_OPTIONS.map((kt) => (
                   <option key={kt} value={kt}>
@@ -196,7 +189,7 @@ export function DocumentsPage() {
                 value={eventDate}
                 onChange={(e) => setEventDate(e.target.value)}
                 disabled={isUploading}
-                className="mt-1.5 block w-full rounded border border-border-strong bg-surface px-2.5 py-2 text-xs text-ink tabular-nums"
+                className="echo-input mt-1.5 text-xs tabular-nums"
               />
             </div>
 
@@ -210,7 +203,7 @@ export function DocumentsPage() {
                   value={visibility}
                   onChange={(e) => setVisibility(e.target.value as VisibilityLevel)}
                   disabled={isUploading}
-                  className="mt-1.5 block w-full rounded border border-border-strong bg-surface px-2.5 py-2 text-xs text-ink"
+                  className="echo-input mt-1.5 text-xs"
                 >
                   <option value="organization">Organization-wide</option>
                   <option value="restricted">Restricted (ACL)</option>
@@ -224,23 +217,15 @@ export function DocumentsPage() {
           )}
 
           <div className="flex justify-end border-t border-border pt-4">
-            <button
+            <Button
               type="submit"
-              disabled={isUploading}
-              className="inline-flex items-center gap-2 rounded bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+              variant="primary"
+              size="md"
+              loading={isUploading}
+              iconLeft={<Upload className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
             >
-              {isUploading ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} aria-hidden="true" />
-                  Uploading...
-                </>
-              ) : (
-                <>
-                  <Upload className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-                  Upload &amp; Queue Ingestion
-                </>
-              )}
-            </button>
+              {isUploading ? 'Uploading...' : 'Upload & Queue Ingestion'}
+            </Button>
           </div>
         </form>
       </section>
@@ -259,48 +244,50 @@ export function DocumentsPage() {
         />
       )}
 
-      {/* Ingestion Jobs History Table */}
+      {/* Ingestion Jobs History */}
       <section aria-label="Ingestion jobs history" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="editorial-heading text-lg font-semibold text-ink">
-            Ingestion Job History
-          </h2>
+        <SectionHeader
+          title="Ingestion Job History"
+          description="Durable PostgreSQL ingestion queue history with stage progress and retry counts."
+          actions={
+            <div className="flex items-center gap-2.5">
+              <label htmlFor="jobs-status-filter" className="sr-only">
+                Filter jobs by status
+              </label>
+              <select
+                id="jobs-status-filter"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as JobStatus | '');
+                  setCursor(null);
+                }}
+                className="echo-control-compact w-auto"
+              >
+                {JOB_STATUS_FILTERS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
 
-          <div className="flex items-center gap-2.5">
-            <label htmlFor="jobs-status-filter" className="sr-only">
-              Filter jobs by status
-            </label>
-            <select
-              id="jobs-status-filter"
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as JobStatus | '');
-                setCursor(null);
-              }}
-              className="rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
-            >
-              {JOB_STATUS_FILTERS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={() => void jobsQuery.refetch()}
-              disabled={jobsQuery.isFetching}
-              className="inline-flex items-center gap-1.5 rounded border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-recessed disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${jobsQuery.isFetching ? 'animate-spin' : ''}`}
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-              Refresh
-            </button>
-          </div>
-        </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void jobsQuery.refetch()}
+                disabled={jobsQuery.isFetching}
+                iconLeft={
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${jobsQuery.isFetching ? 'animate-spin' : ''}`}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                }
+              >
+                Refresh
+              </Button>
+            </div>
+          }
+        />
 
         {jobsQuery.isPending ? (
           <TableSkeleton rows={5} />
@@ -312,40 +299,41 @@ export function DocumentsPage() {
           />
         ) : jobs.length === 0 ? (
           <EmptyState
-            icon={<FileUp className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />}
+            icon={<FileUp className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />}
             title="No ingestion jobs found"
             description="Upload a supported document above or clear the status filter to view past ingestion jobs."
           />
         ) : (
-          <div className="card-surface rounded-md overflow-hidden">
-            <div className="overflow-x-auto">
+          <div className="card-surface rounded-xl overflow-hidden">
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="min-w-full divide-y divide-border text-left text-xs">
-                <thead className="bg-surface-recessed text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
+                <thead className="bg-canvas text-xs font-semibold text-ink-secondary">
                   <tr>
-                    <th scope="col" className="px-4 py-3">
+                    <th scope="col" className="px-5 py-3.5">
                       Document
                     </th>
-                    <th scope="col" className="px-4 py-3">
+                    <th scope="col" className="px-5 py-3.5">
                       Status
                     </th>
-                    <th scope="col" className="px-4 py-3">
+                    <th scope="col" className="px-5 py-3.5">
                       Stage
                     </th>
-                    <th scope="col" className="px-4 py-3 text-right">
+                    <th scope="col" className="px-5 py-3.5 text-right">
                       Units
                     </th>
-                    <th scope="col" className="px-4 py-3 text-right">
+                    <th scope="col" className="px-5 py-3.5 text-right">
                       Attempts
                     </th>
-                    <th scope="col" className="px-4 py-3">
+                    <th scope="col" className="px-5 py-3.5">
                       Updated
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border bg-surface">
                   {jobs.map((job) => (
-                    <tr key={job.job_id} className="hover:bg-canvas/70">
-                      <td className="px-4 py-3">
+                    <tr key={job.job_id} className="hover:bg-canvas/70 transition-colors">
+                      <td className="px-5 py-3.5">
                         <div className="font-medium text-ink">
                           {job.document_title || 'Untitled document'}
                         </div>
@@ -353,22 +341,24 @@ export function DocumentsPage() {
                           {job.job_id.slice(0, 8)}
                         </div>
                         {job.error && (
-                          <div className="mt-1 text-[11px] text-crimson-text">{job.error}</div>
+                          <div className="mt-1 rounded-md border border-crimson-border bg-crimson-bg px-2.5 py-1 text-[11px] text-crimson-text">
+                            {job.error}
+                          </div>
                         )}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <StatusBadge status={job.status} />
+                      <td className="px-5 py-3.5 whitespace-nowrap">
+                        <StatusBadge status={job.status} showDot />
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-ink-secondary">
+                      <td className="px-5 py-3.5 whitespace-nowrap text-ink-secondary">
                         {job.stage ? formatLabel(job.stage) : '—'}
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-ink">
+                      <td className="px-5 py-3.5 text-right font-medium tabular-nums text-ink">
                         {job.knowledge_units_count ?? '—'}
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-ink-secondary">
+                      <td className="px-5 py-3.5 text-right tabular-nums text-ink-secondary">
                         {job.attempts}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap tabular-nums text-ink-muted">
+                      <td className="px-5 py-3.5 whitespace-nowrap tabular-nums text-ink-muted">
                         {formatTimestamp(job.updated_at)}
                       </td>
                     </tr>
@@ -377,15 +367,62 @@ export function DocumentsPage() {
               </table>
             </div>
 
+            {/* Mobile Stacked Cards (zero horizontal overflow) */}
+            <div className="divide-y divide-border md:hidden">
+              {jobs.map((job) => (
+                <div key={job.job_id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium text-ink">
+                        {job.document_title || 'Untitled document'}
+                      </div>
+                      <div className="font-mono text-[11px] text-ink-muted">
+                        {job.job_id.slice(0, 8)}
+                      </div>
+                    </div>
+                    <StatusBadge status={job.status} showDot />
+                  </div>
+                  <dl className="grid grid-cols-3 gap-2 text-xs">
+                    <div>
+                      <dt className="text-ink-muted">Stage</dt>
+                      <dd className="font-medium text-ink-secondary">
+                        {job.stage ? formatLabel(job.stage) : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-muted">Units</dt>
+                      <dd className="font-medium tabular-nums text-ink">
+                        {job.knowledge_units_count ?? '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-muted">Attempts</dt>
+                      <dd className="font-medium tabular-nums text-ink-secondary">
+                        {job.attempts}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="text-[11px] tabular-nums text-ink-muted">
+                    Updated {formatTimestamp(job.updated_at)}
+                  </p>
+                  {job.error && (
+                    <p className="rounded-lg border border-crimson-border bg-crimson-bg px-3 py-2 text-xs text-crimson-text">
+                      {job.error}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+
             {jobsQuery.data?.next_cursor && (
-              <div className="flex justify-end border-t border-border bg-canvas px-4 py-3">
-                <button
-                  type="button"
+              <div className="flex justify-end border-t border-border bg-canvas px-5 py-3">
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => setCursor(jobsQuery.data?.next_cursor ?? null)}
-                  className="rounded border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-recessed"
                 >
                   Next page
-                </button>
+                </Button>
               </div>
             )}
           </div>

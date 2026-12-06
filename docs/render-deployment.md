@@ -46,20 +46,50 @@ docker build -f backend/Dockerfile -t echo-api:audit .
 ```
 
 ## Manual Deployment Steps (Only When You Approve)
-1. Provision your PostgreSQL 17 database manually (Neon Free in Singapore recommended, or Render Postgres Free), enable `CREATE EXTENSION IF NOT EXISTS vector;`, and copy the TLS connection string (`DATABASE_URL`).
-2. Push your verified `main` branch to GitHub (`https://github.com/isravel-eng/QQ_echo.git`).
-3. In Render Dashboard -> **New + -> Blueprint** -> connect the GitHub repo -> review `render.yaml` (confirm `plan: free` on `echo-api`, `runtime: static` on `echo-frontend`, zero paid workers, zero disks, zero auto-databases).
-4. Set environment variables in Render Dashboard (NEVER commit secrets to Git):
-   - On `echo-api`: `DATABASE_URL` (TLS), `CORS_ORIGINS=https://<exact-echo-frontend-hostname>.onrender.com` (exact origin, **no trailing slash**, no wildcards), `LLM_PROVIDER=adaption`, `ADAPTION_API_KEY=<secret>` (`sync: false`), `ADAPTION_MODEL=stack/project-echo-memory` (or verified hosted model ID; `sync: false`), `ADAPTION_GITHUB_CONNECTOR_ENABLED=true`, `ADAPTION_MCP_OAUTH_ENABLED=false`, `ADAPTION_MCP_SERVER_URL=https://api.prod.adaptionlabs.ai/api/v1/mcp`, and `ECHO_ANOMALY_MODEL_PATH` (if placed outside `/app/ai_engine/models/anomaly/`). If enabling optional direct MCP OAuth 2.1 in production, also set HTTPS `ADAPTION_MCP_REDIRECT_URI`, `ADAPTION_MCP_CLIENT_ID`, and a dedicated 32-byte `ADAPTION_MCP_TOKEN_ENCRYPTION_KEY`. `JWT_SECRET_KEY` and `WEBHOOK_SECRET` auto-generate via `render.yaml`.
-   - On `echo-frontend`: `VITE_API_BASE_URL=https://<exact-echo-api-hostname>.onrender.com/api/v1` (ZERO API keys or OAuth secrets!).
-5. Run migrations & idempotent synthetic seed once via Render Shell (or locally pointing `DATABASE_URL` at the remote DB):
+1. Provision your PostgreSQL 17 database manually (**Neon Free** in Singapore — `project-echo-db` / `echo_db` with Neon Managed Better Auth enabled: Email/Password enabled, Email verification required via OTP, Auto sign-in after verification enabled), enable `CREATE EXTENSION IF NOT EXISTS vector;`, and copy the TLS connection string (`DATABASE_URL`).
+2. In Neon Console -> **Auth -> Trusted Domains**, verify `https://echo-frontend-5rfr.onrender.com` (and `http://localhost:5173` if testing locally) is listed so Neon Auth returns `Access-Control-Allow-Origin` + `Access-Control-Allow-Credentials: true`.
+3. Push your verified `main` branch to GitHub (`https://github.com/isravel-eng/QQ_echo.git`).
+4. In Render Dashboard -> **New + -> Blueprint** -> connect the GitHub repo -> review `render.yaml` (confirm `plan: free` on `echo-api`, `runtime: static` on `echo-frontend`, `AUTH_MODE=neon`, `DEMO_MODE=false`, zero paid workers, zero disks, zero auto-databases).
+5. Set environment variables in Render Dashboard (NEVER commit secrets to Git):
+   - On `echo-api`:
+     - `AUTH_MODE=neon`, `DEMO_MODE=false` (set in `render.yaml`)
+     - `NEON_AUTH_BASE_URL=https://ep-ancient-frog-biys8ejd.neonauth.c-5.ap-southeast-1.aws.neon.tech/echo_db/auth` (`sync: false`)
+     - `NEON_AUTH_JWKS_URL=https://ep-ancient-frog-biys8ejd.neonauth.c-5.ap-southeast-1.aws.neon.tech/echo_db/auth/.well-known/jwks.json` (`sync: false`)
+     - `DATABASE_URL` (TLS), `CORS_ORIGINS=https://echo-frontend-5rfr.onrender.com` (exact origin, **no trailing slash**, no wildcards)
+     - `LLM_PROVIDER=adaption`, `ADAPTION_API_KEY=<secret>` (`sync: false`), `ADAPTION_MODEL=stack/project-echo-memory` (or verified hosted model ID; `sync: false`), `ADAPTION_GITHUB_CONNECTOR_ENABLED=true`, `ADAPTION_MCP_OAUTH_ENABLED=false`, `ADAPTION_MCP_SERVER_URL=https://api.prod.adaptionlabs.ai/api/v1/mcp`, and `ECHO_ANOMALY_MODEL_PATH` (if placed outside `/app/ai_engine/models/anomaly/`).
+     - `JWT_SECRET_KEY` and `WEBHOOK_SECRET` auto-generate via `render.yaml`.
+   - On `echo-frontend`:
+     - `VITE_API_BASE_URL=https://echo-api-5rfr.onrender.com/api/v1` (`sync: false`)
+     - `VITE_NEON_AUTH_URL=https://ep-ancient-frog-biys8ejd.neonauth.c-5.ap-southeast-1.aws.neon.tech/echo_db/auth` (`sync: false`)
+     - **ZERO** database URLs, API keys, or private secrets in `VITE_*`!
+6. Run migrations & onboard your initial administrator/organization explicitly (do NOT run `seed_demo.py` on production unless evaluating with synthetic demo data):
    ```bash
    alembic -c backend/alembic.ini upgrade head
-   python backend/scripts/seed_demo.py
+   # Create organization if not already present, then onboard a verified Neon user:
+   python -m backend.scripts.onboard_user \
+     --email you@organization.com \
+     --name "Your Name" \
+     --organization-id <org-uuid> \
+     --role admin
    ```
-6. Run manual post-deploy smoke checks (also see `infra/runbooks/database-backup-restore.md` for regular backups):
-   - `GET https://<api>/health` -> `200 {"status":"healthy","service":"echo-api","version":"1.0.0"}`
-   - `GET https://<api>/ready` -> `200 {"status":"ready","database":true,"pgvector":true,"migrations":true,"worker":{"enabled":true,"running":true}}`
-   - Verify CORS permits only `https://<frontend>` (no wildcard `*`)
-   - Sign in on `https://<frontend>/login` via the seeded demo quick-fill button (`admin@echo.demo` / `echo-demo-2026`)
-   - Verify Atlas -> Orion discovery appears, open Evidence Viewer, submit feedback, and upload `sample_data/orion_capacity_review.md` to confirm BYTEA persistence across service restarts.
+   Or via SQL in Neon SQL Editor:
+   ```sql
+   INSERT INTO public.users (id, email, name, is_active, created_at)
+   VALUES (gen_random_uuid(), 'alice@organization.com', 'Alice Patel', true, now())
+   ON CONFLICT (email) DO UPDATE SET is_active = true;
+
+   INSERT INTO public.memberships (id, organization_id, user_id, role, created_at)
+   SELECT gen_random_uuid(), '<org-uuid>'::uuid, u.id, 'analyst', now()
+   FROM public.users u WHERE u.email = 'alice@organization.com'
+   ON CONFLICT (organization_id, user_id) DO UPDATE SET role = EXCLUDED.role;
+   ```
+   On the user's first verified Neon login, Echo automatically and transactionally links `users.external_subject` to their verified Neon JWT `sub` and records an `auth_identity_linked` audit event.
+7. **Cross-Origin Cookie Production Prerequisite (Safari / Strict Browsers)**:
+   - Because `echo-frontend-5rfr.onrender.com` and `*.neonauth.*.aws.neon.tech` use different root domains, browsers that block third-party cookies (Safari ITP, Brave, Firefox Strict, Chrome Incognito) may drop Neon Auth's session cookie on refresh.
+   - To guarantee first-party session restoration across all browsers, attach a custom domain under one shared parent domain (e.g. `app.yourdomain.com` on Render Static Site + reverse-proxied or custom-domain Neon Auth on `auth.yourdomain.com`) and update `VITE_NEON_AUTH_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`, `CORS_ORIGINS`, and Neon Trusted Domains accordingly.
+8. Run manual post-deploy smoke checks (also see `infra/runbooks/database-backup-restore.md` for regular backups):
+   - `GET https://echo-api-5rfr.onrender.com/health` -> `200 {"status":"healthy","service":"echo-api","version":"1.0.0"}`
+   - `GET https://echo-api-5rfr.onrender.com/ready` -> `200 {"status":"ready","database":true,"pgvector":true,"migrations":true,"worker":{"enabled":true,"running":true}}`
+   - `GET https://echo-api-5rfr.onrender.com/api/v1/auth/demo-users` -> `404` (confirms demo mode is disabled)
+   - Verify CORS permits only `https://echo-frontend-5rfr.onrender.com` (no wildcard `*`)
+   - Register a test user on `https://echo-frontend-5rfr.onrender.com/login` -> receive OTP email -> verify OTP -> confirm unapproved user sees **Organization access pending** (`403 ACCESS_PENDING`), then run `onboard_user.py` -> click **Check access again** -> confirm access to Memory Dashboard, Ask Memory, Discoveries, Evidence Viewer, and browser refresh session restoration.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from ai_engine.config import EngineSettings
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,11 +24,17 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     port: int = 10000
 
-    auth_mode: str = "demo"
+    auth_mode: str = "demo"  # demo | neon
     demo_mode: bool = True
     jwt_secret_key: str = "CHANGE_ME_LOCAL_ONLY_MIN_32_BYTES_KEY"
     jwt_expire_minutes: int = 60
     webhook_secret: str = "CHANGE_ME_LOCAL_ONLY_MIN_32_BYTES_KEY"
+
+    # Neon Managed Better Auth (required when AUTH_MODE=neon)
+    neon_auth_base_url: str = ""
+    neon_auth_jwks_url: str = ""
+    neon_auth_jwks_cache_ttl_seconds: int = 300
+    neon_auth_jwks_timeout_seconds: float = 5.0
 
     database_url: str = "postgresql+psycopg://echo:echo_dev_password@127.0.0.1:5433/echo_db"
     database_ssl_mode: str = "prefer"
@@ -56,7 +63,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = ""
     llm_timeout_seconds: float = 20.0
-    llm_max_output_tokens: int = 600
+    llm_max_output_tokens: int = 1000
 
     job_worker_enabled: bool = True
     job_worker_poll_seconds: float = 2.0
@@ -69,6 +76,31 @@ class Settings(BaseSettings):
     echo_anomaly_model_path: str = ""
 
     log_level: str = "INFO"
+
+    @property
+    def normalized_auth_mode(self) -> str:
+        return (self.auth_mode or "demo").strip().lower()
+
+    @property
+    def effective_neon_jwks_url(self) -> str:
+        explicit = (self.neon_auth_jwks_url or "").strip()
+        if explicit:
+            return explicit
+        base = (self.neon_auth_base_url or "").strip().rstrip("/")
+        if not base:
+            return ""
+        return f"{base}/.well-known/jwks.json"
+
+    @property
+    def neon_auth_origin(self) -> str:
+        """Origin (scheme://host[:port]) of NEON_AUTH_BASE_URL for strict JWT iss/aud validation."""
+        raw = (self.neon_auth_base_url or "").strip()
+        if not raw:
+            return ""
+        parts = urlsplit(raw)
+        if not parts.scheme or not parts.netloc:
+            return ""
+        return f"{parts.scheme.lower()}://{parts.netloc}"
 
     @property
     def cors_origin_list(self) -> list[str]:

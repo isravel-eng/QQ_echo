@@ -61,7 +61,7 @@ export function FileDropzone({ file, error, disabled = false, onSelect }: FileDr
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`rounded-md border border-dashed p-6 text-center transition-colors ${
+        className={`rounded-xl border-2 border-dashed p-7 text-center transition-colors ${
           isDragging
             ? 'border-accent bg-accent-soft'
             : error
@@ -86,11 +86,13 @@ export function FileDropzone({ file, error, disabled = false, onSelect }: FileDr
         />
 
         {file ? (
-          <div className="flex items-center justify-between gap-3 rounded border border-border bg-surface px-4 py-3 text-left">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3.5 text-left shadow-xs">
             <div className="flex min-w-0 items-center gap-3">
-              <FileText className="h-5 w-5 shrink-0 text-accent" strokeWidth={1.5} aria-hidden="true" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent">
+                <FileText className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+              </div>
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-ink">{file.name}</p>
+                <p className="truncate text-sm font-semibold text-ink">{file.name}</p>
                 <p className="text-xs tabular-nums text-ink-muted">{formatBytes(file.size)}</p>
               </div>
             </div>
@@ -99,31 +101,29 @@ export function FileDropzone({ file, error, disabled = false, onSelect }: FileDr
               onClick={() => onSelect(null, null)}
               disabled={disabled}
               aria-label="Remove selected file"
-              className="rounded p-1.5 text-ink-muted hover:bg-surface-recessed hover:text-ink"
+              className="rounded-lg p-2 text-ink-muted hover:bg-surface-recessed hover:text-ink cursor-pointer"
             >
-              <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         ) : (
-          <div className="space-y-2">
-            <UploadCloud
-              className="mx-auto h-7 w-7 text-ink-muted"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
+          <div className="space-y-2.5">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-surface text-accent shadow-xs">
+              <UploadCloud className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+            </div>
             <div className="text-sm text-ink">
               <button
                 type="button"
                 onClick={() => inputRef.current?.click()}
                 disabled={disabled}
-                className="font-medium text-accent underline-offset-2 hover:underline"
+                className="font-semibold text-accent underline-offset-4 hover:underline cursor-pointer"
               >
                 Select a file
               </button>{' '}
               <span className="text-ink-secondary">or drag and drop here</span>
             </div>
             <p className="text-xs text-ink-muted">
-              Supported: PDF, DOCX, TXT, MD · Maximum file size 5 MB
+              Supported formats: PDF, DOCX, TXT, MD · Maximum file size 5 MB
             </p>
           </div>
         )}

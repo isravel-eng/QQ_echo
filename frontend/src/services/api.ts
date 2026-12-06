@@ -68,11 +68,18 @@ export class ApiError extends Error {
   }
 }
 
+export type AuthTokenProvider = (opts?: { forceRefresh?: boolean }) => Promise<string | null>;
+
 let activeToken: string | null = null;
+let tokenProvider: AuthTokenProvider | null = null;
 const unauthorizedListeners = new Set<() => void>();
 
 export function setAuthToken(token: string | null): void {
   activeToken = token;
+}
+
+export function setTokenProvider(provider: AuthTokenProvider | null): void {
+  tokenProvider = provider;
 }
 
 export function getAuthToken(): string | null {
@@ -169,6 +176,7 @@ interface RequestOptions {
   skipAuth?: boolean;
   suppressUnauthorizedEvent?: boolean;
   raw?: boolean;
+  _retriedAuth?: boolean;
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -180,14 +188,19 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     skipAuth = false,
     suppressUnauthorizedEvent = false,
     raw = false,
+    _retriedAuth = false,
   } = options;
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
 
-  if (!skipAuth && activeToken) {
-    headers['Authorization'] = `Bearer ${activeToken}`;
+  let usedToken: string | null = null;
+  if (!skipAuth) {
+    usedToken = tokenProvider ? await tokenProvider({ forceRefresh: _retriedAuth }) : activeToken;
+    if (usedToken) {
+      headers['Authorization'] = `Bearer ${usedToken}`;
+    }
   }
 
   let requestBody: BodyInit | undefined;
@@ -234,6 +247,14 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   if (!response.ok) {
+    // On 401 with a dynamic token provider (e.g. 15-min Neon JWT expiry), refresh once and retry
+    if (response.status === 401 && !skipAuth && tokenProvider && !_retriedAuth) {
+      const refreshedToken = await tokenProvider({ forceRefresh: true });
+      if (refreshedToken && refreshedToken !== usedToken) {
+        return apiRequest<T>(path, { ...options, _retriedAuth: true });
+      }
+    }
+
     const envelope = parsed as Partial<ApiEnvelope<unknown>> | null;
     const errorObj = envelope?.error ?? null;
     const requestId = envelope?.meta?.request_id ?? response.headers.get('X-Request-ID') ?? undefined;

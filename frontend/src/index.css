@@ -1,67 +1,69 @@
-@import '@fontsource-variable/inter';
-@import '@fontsource-variable/source-serif-4';
-@import 'tailwindcss';
+@import "tailwindcss";
 
 @theme {
-  /* Core architectural surfaces */
-  --color-canvas: #F7F6F3;
+  /* Typography */
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-serif: "Source Serif 4 Variable", "Source Serif 4", Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  /* Core Neutral Palette — Calm Density & Enterprise Clarity */
+  --color-canvas: #F8FAFC;
   --color-surface: #FFFFFF;
-  --color-surface-recessed: #F2F0EB;
-  --color-border: #E6E4DF;
-  --color-border-strong: #D6D3CD;
+  --color-surface-recessed: #F1F5F9;
+  --color-border: #E2E8F0;
+  --color-border-strong: #CBD5E1;
 
-  /* Sidebar anchor */
-  --color-sidebar: #111827;
-  --color-sidebar-hover: #1F2937;
-  --color-sidebar-border: #1F2937;
-  --color-sidebar-muted: #9CA3AF;
+  /* Deep Navy Architectural Sidebar */
+  --color-sidebar: #0F172A;
+  --color-sidebar-surface: #1E293B;
+  --color-sidebar-hover: #1E293B;
+  --color-sidebar-active: #1E293B;
+  --color-sidebar-border: #1E293B;
+  --color-sidebar-ink: #F8FAFC;
+  --color-sidebar-muted: #94A3B8;
 
-  /* Ink & typography hierarchy */
-  --color-ink: #111827;
-  --color-ink-secondary: #4B5563;
-  --color-ink-muted: #6B7280;
+  /* Ink Hierarchy */
+  --color-ink: #0F172A;
+  --color-ink-secondary: #475569;
+  --color-ink-muted: #64748B;
 
-  /* Restrained signature accent: deep architectural teal */
+  /* Primary Architectural Accent — Deep Teal */
   --color-accent: #0F766E;
   --color-accent-hover: #115E59;
   --color-accent-soft: #F0FDFA;
-  --color-accent-border: #CCFBF1;
+  --color-accent-border: #99F6E4;
 
-  /* Desaturated semantic tones (status chips & alerts only) */
-  --color-sage-text: #166534;
-  --color-sage-bg: #ECFDF5;
+  /* Semantic Status Palette — Restrained & Accessible (WCAG AA) */
+  --color-sage-bg: #F0FDF4;
+  --color-sage-text: #15803D;
   --color-sage-border: #BBF7D0;
 
-  --color-ochre-text: #92400E;
   --color-ochre-bg: #FFFBEB;
+  --color-ochre-text: #B45309;
   --color-ochre-border: #FDE68A;
 
-  --color-crimson-text: #991B1B;
   --color-crimson-bg: #FEF2F2;
+  --color-crimson-text: #B91C1C;
   --color-crimson-border: #FECACA;
 
-  --color-slate-text: #334155;
+  --color-info-bg: #EFF6FF;
+  --color-info-text: #1D4ED8;
+  --color-info-border: #BFDBFE;
+
   --color-slate-bg: #F1F5F9;
+  --color-slate-text: #334155;
   --color-slate-border: #CBD5E1;
-
-  /* Typography */
-  --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-serif: 'Source Serif 4 Variable', 'Source Serif 4', Georgia, Cambria, 'Times New Roman', serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-
-  /* Subtle layered elevation */
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-card-hover: 0 2px 6px rgba(15, 23, 42, 0.06);
-  --shadow-dialog: 0 12px 32px rgba(15, 23, 42, 0.14);
 }
 
 @layer base {
   html {
-    font-family: var(--font-sans);
     background-color: var(--color-canvas);
     color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   body {
@@ -69,52 +71,145 @@
     min-height: 100vh;
     background-color: var(--color-canvas);
     color: var(--color-ink);
+    overflow-x: hidden;
   }
 
-  /* Accessible, understated focus rings */
+  /* Accessible keyboard focus indicator across all interactive elements */
   :focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
 
-  /* Smooth restrained transitions */
-  a,
-  button,
-  input,
-  select,
-  textarea {
-    transition-property: color, background-color, border-color, box-shadow, opacity;
-    transition-duration: 150ms;
-    transition-timing-function: ease;
+  /* Respect user motion preferences */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
 .editorial-heading {
   font-family: var(--font-serif);
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
 }
 
 .evidence-serif {
   font-family: var(--font-serif);
+  font-feature-settings: "kern" 1, "liga" 1;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
+/* Primary elevated surface */
 .card-surface {
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-card);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
+/* Interactive surface with restrained elevation */
 .card-surface-interactive {
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-card);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    background-color 150ms ease;
 }
 
 .card-surface-interactive:hover {
   border-color: var(--color-border-strong);
-  box-shadow: var(--shadow-card-hover);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+/* Subtle secondary inset surface */
+.surface-inset {
+  background-color: var(--color-canvas);
+  border: 1px solid var(--color-border);
+}
+
+/* Standard form controls */
+.echo-input {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--color-ink);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.echo-input::placeholder {
+  color: var(--color-ink-muted);
+}
+
+.echo-input:hover:not(:disabled) {
+  border-color: #94A3B8;
+}
+
+.echo-input:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+  outline: none;
+}
+
+.echo-input:disabled {
+  background-color: var(--color-surface-recessed);
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.echo-control-compact {
+  display: block;
+  width: 100%;
+  min-height: 38px;
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
+  padding: 0.4375rem 0.75rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--color-ink);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.echo-control-compact:hover:not(:disabled) {
+  border-color: #94A3B8;
+}
+
+.echo-control-compact:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+  outline: none;
+}
+
+.echo-control-compact:disabled {
+  background-color: var(--color-surface-recessed);
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* Native details disclosure marker cleanup */
+details.echo-disclosure > summary {
+  list-style: none;
+}
+
+details.echo-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.echo-disclosure[open] .echo-disclosure-chevron {
+  transform: rotate(180deg);
 }

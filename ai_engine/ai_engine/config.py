@@ -61,7 +61,7 @@ class EngineSettings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = ""
     llm_timeout_seconds: float = 20.0
-    llm_max_output_tokens: int = 600
+    llm_max_output_tokens: int = 1000
     llm_max_retries: int = 1
 
     discovery_min_relevance: float = 0.35
