@@ -17,18 +17,19 @@ On Windows PowerShell where `npm.ps1` may be restricted by execution policy, use
 
 ### Environment Variables
 
-Only one public build-time variable is used:
+Only public build-time URL variables are used (zero secrets in `VITE_*`):
 
 | Variable | Required | Default | Notes |
 |---|---|---|---|
 | `VITE_API_BASE_URL` | No (recommended in staging/prod) | `http://localhost:8000/api/v1` | Public Backend API base URL. Never store tokens, API keys, or DB strings in `VITE_*`. |
+| `VITE_NEON_AUTH_URL` | Production (`AUTH_MODE=neon`) | `""` (Demo mode locally) | Public Neon Managed Better Auth endpoint URL. Leave blank for local `AUTH_MODE=demo`. |
 
 ### Deployment (Render Static Site)
 
 - **Build command:** `npm ci && npm run build`
 - **Publish directory:** `frontend/dist`
 - **SPA rewrite rule:** `/* -> /index.html` (status `200`)
-- **Env vars:** `VITE_API_BASE_URL`
+- **Env vars:** `VITE_API_BASE_URL`, `VITE_NEON_AUTH_URL`
 
 ## Scripts
 

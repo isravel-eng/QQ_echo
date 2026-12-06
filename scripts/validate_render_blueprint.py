@@ -56,7 +56,18 @@ def validate_render_blueprint(root: Path = ROOT) -> list[str]:
             errors.append(f"echo-api healthCheckPath must be '/health', got '{api.get('healthCheckPath')}'.")
 
         env_map = {e["key"]: e for e in (api.get("envVars") or []) if isinstance(e, dict) and "key" in e}
-        for secret_key in ("DATABASE_URL", "ADAPTION_API_KEY", "GEMINI_API_KEY", "CORS_ORIGINS"):
+        if env_map.get("AUTH_MODE", {}).get("value") != "neon":
+            errors.append("echo-api production Blueprint must enforce AUTH_MODE=neon.")
+        if str(env_map.get("DEMO_MODE", {}).get("value")).lower() != "false":
+            errors.append("echo-api production Blueprint must enforce DEMO_MODE=false.")
+        for secret_key in (
+            "DATABASE_URL",
+            "NEON_AUTH_BASE_URL",
+            "NEON_AUTH_JWKS_URL",
+            "ADAPTION_API_KEY",
+            "GEMINI_API_KEY",
+            "CORS_ORIGINS",
+        ):
             entry = env_map.get(secret_key)
             if not entry or entry.get("sync") is not False or "value" in entry:
                 errors.append(f"echo-api env var '{secret_key}' must use sync: false with no hardcoded value.")
@@ -91,9 +102,17 @@ def validate_render_blueprint(root: Path = ROOT) -> list[str]:
         )
         if not has_spa:
             errors.append("echo-frontend missing SPA rewrite rule /* -> /index.html.")
-        fe_envs = [e.get("key") for e in (fe.get("envVars") or []) if isinstance(e, dict)]
-        if fe_envs != ["VITE_API_BASE_URL"]:
-            errors.append(f"echo-frontend envVars must contain only VITE_API_BASE_URL, got {fe_envs}.")
+        fe_env_entries = [e for e in (fe.get("envVars") or []) if isinstance(e, dict)]
+        fe_envs = [e.get("key") for e in fe_env_entries]
+        if fe_envs != ["VITE_API_BASE_URL", "VITE_NEON_AUTH_URL"]:
+            errors.append(
+                f"echo-frontend envVars must contain only VITE_API_BASE_URL and VITE_NEON_AUTH_URL, got {fe_envs}."
+            )
+        for fe_entry in fe_env_entries:
+            if fe_entry.get("sync") is not False or "value" in fe_entry:
+                errors.append(
+                    f"echo-frontend env var '{fe_entry.get('key')}' must use sync: false with no hardcoded value."
+                )
 
     # Dockerfile checks
     df_text = dockerfile_path.read_text(encoding="utf-8")

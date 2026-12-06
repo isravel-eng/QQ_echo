@@ -39,11 +39,38 @@ npm.cmd run dev
 ```
 Open `http://localhost:5173`.
 
-## 3. Seeded Demo Accounts (`AUTH_MODE=demo` — local/development only)
+## 3. Authentication Modes Locally
+
+### Option A — Seeded Demo Accounts (`AUTH_MODE=demo`, default for local dev & tests)
+Leave `VITE_NEON_AUTH_URL` empty in `frontend/.env.local` and set `AUTH_MODE=demo`, `DEMO_MODE=true` in `.env`.
 Click any seeded quick-fill account button on `http://localhost:5173/login`, or enter credentials manually:
 - Admin: `admin@echo.demo` / `echo-demo-2026` (full access including Audit Logs & restricted Orion addendum)
 - Analyst: `analyst@echo.demo` / `echo-demo-2026` (uploads, discoveries, restricted Orion addendum)
 - Viewer: `viewer@echo.demo` / `echo-demo-2026` (read-only; denied access to restricted Orion addendum & Audit Logs)
+
+### Option B — Testing Neon Managed Better Auth Locally (`AUTH_MODE=neon`)
+1. Ensure `http://localhost:5173` is listed under **Neon Console -> Auth -> Trusted Domains**.
+2. Set in root `.env` (pointing `DATABASE_URL` at your local Docker Postgres or a non-production Neon branch):
+   ```env
+   AUTH_MODE=neon
+   DEMO_MODE=false
+   NEON_AUTH_BASE_URL=https://ep-ancient-frog-biys8ejd.neonauth.c-5.ap-southeast-1.aws.neon.tech/echo_db/auth
+   NEON_AUTH_JWKS_URL=https://ep-ancient-frog-biys8ejd.neonauth.c-5.ap-southeast-1.aws.neon.tech/echo_db/auth/.well-known/jwks.json
+   CORS_ORIGINS=http://localhost:5173
+   ```
+3. Set in `frontend/.env.local`:
+   ```env
+   VITE_API_BASE_URL=http://localhost:8000/api/v1
+   VITE_NEON_AUTH_URL=https://ep-ancient-frog-biys8ejd.neonauth.c-5.ap-southeast-1.aws.neon.tech/echo_db/auth
+   ```
+4. Pre-provision your test email into your local organization so verified logins map to a membership:
+   ```powershell
+   .\.venv\Scripts\python.exe -m backend.scripts.onboard_user --email you@example.com --name "Local Tester" --organization-id 11111111-1111-4111-8111-111111111111 --role analyst
+   ```
+5. **Local troubleshooting**:
+   - **Running pytest while `.env` points to Neon**: override `DATABASE_URL` in your shell to local Docker Postgres (`$env:DATABASE_URL='postgresql+psycopg://echo:echo_dev_password@127.0.0.1:5433/echo_db'`) so tests never touch your remote Neon database.
+   - **Session resets on refresh on `http://localhost:5173`**: Safari and strict privacy browsers block `SameSite=None; Secure` cookies sent from `http://localhost` to `https://*.neon.tech`. Test in standard Chrome or use HTTPS locally.
+   - **403 `ACCESS_PENDING` after OTP verification**: expected when the verified email has no `public.memberships` row yet — run `backend.scripts.onboard_user` and click **Check access again**.
 
 ### Safe Local Demo Login Recovery (No DB Deletion / No Table Drops)
 If demo login fails on an existing local database (e.g., stale password hash or pending migration), run these non-destructive commands using your active `DATABASE_URL`:

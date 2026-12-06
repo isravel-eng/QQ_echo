@@ -35,7 +35,7 @@ def list_demo_users(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
-    if not settings.demo_mode or settings.auth_mode != "demo":
+    if not settings.demo_mode or settings.normalized_auth_mode != "demo":
         raise AppError(404, "NOT_FOUND", "Demo user directory is disabled outside demo mode.")
     rows = db.execute(
         select(User, Membership)
@@ -71,7 +71,7 @@ def login(
     settings: Settings = Depends(get_settings),
 ):
     AUTH_RATE_LIMITER.check(client_key(request, "login"))
-    if settings.auth_mode != "demo":
+    if settings.normalized_auth_mode != "demo":
         raise AppError(400, "BAD_REQUEST", "Password demo login is disabled when AUTH_MODE != demo.")
     row = db.execute(
         select(User, Membership, Organization)
@@ -152,7 +152,7 @@ def get_me(
                 "name": auth.organization_name,
             },
             "mode": {
-                "auth_mode": settings.auth_mode,
+                "auth_mode": settings.normalized_auth_mode,
                 "demo_mode": settings.demo_mode,
                 "llm_provider": provider,
                 "llm_live": llm_live,

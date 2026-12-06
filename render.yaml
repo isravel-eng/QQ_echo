@@ -1,7 +1,7 @@
 # Project Echo — Render Blueprint (Free tier only; NO paid worker, NO cron, NO paid disk, NO auto-DB)
 # Do NOT deploy until the human explicitly reviews costs/limits and sets secrets in Render Dashboard.
-# Database: provision an external Neon Free (Singapore) or Render Postgres Free database manually
-# and set DATABASE_URL in the echo-api Render environment dashboard.
+# Database: provision an external Neon Free (Singapore) database manually and set DATABASE_URL,
+# NEON_AUTH_BASE_URL, and NEON_AUTH_JWKS_URL in the echo-api Render environment dashboard.
 
 services:
   - type: web
@@ -20,9 +20,15 @@ services:
       - key: API_PREFIX
         value: /api/v1
       - key: AUTH_MODE
-        value: demo
+        value: neon
       - key: DEMO_MODE
-        value: "true"
+        value: "false"
+      - key: NEON_AUTH_BASE_URL
+        sync: false
+      - key: NEON_AUTH_JWKS_URL
+        sync: false
+      - key: NEON_AUTH_JWKS_CACHE_TTL_SECONDS
+        value: "300"
       - key: DATABASE_URL
         sync: false
       - key: DATABASE_SSL_MODE
@@ -90,4 +96,6 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_NEON_AUTH_URL
         sync: false
