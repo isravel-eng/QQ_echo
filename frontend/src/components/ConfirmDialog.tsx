@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
+import { useEffect, type ReactNode } from 'react';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -8,9 +8,9 @@ interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   isSubmitting?: boolean;
-  children?: ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
+  children?: ReactNode;
 }
 
 export function ConfirmDialog({
@@ -20,43 +20,27 @@ export function ConfirmDialog({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   isSubmitting = false,
-  children,
   onConfirm,
   onCancel,
+  children,
 }: ConfirmDialogProps) {
-  const titleId = useId();
-  const descId = useId();
-  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
-  const onCancelRef = useRef(onCancel);
-
-  useEffect(() => {
-    onCancelRef.current = onCancel;
-  }, [onCancel]);
-
-  useEffect(() => {
-    if (open) {
-      cancelBtnRef.current?.focus();
-    }
-  }, [open]);
-
   useEffect(() => {
     if (!open) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
+    const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !isSubmitting) {
-        onCancelRef.current();
+        onCancel();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, isSubmitting]);
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open, isSubmitting, onCancel]);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[1px]"
-      onMouseDown={(e) => {
+      className="fixed inset-0 z-50 flex items-center justify-center bg-sidebar/60 p-4 backdrop-blur-[2px]"
+      onClick={(e) => {
         if (e.target === e.currentTarget && !isSubmitting) {
           onCancel();
         }
@@ -65,39 +49,44 @@ export function ConfirmDialog({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descId}
-        className="w-full max-w-md rounded-md border border-border bg-surface p-6"
-        style={{ boxShadow: 'var(--shadow-dialog)' }}
+        aria-labelledby="confirm-dialog-title"
+        aria-describedby="confirm-dialog-description"
+        className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-xl space-y-4"
       >
-        <div className="flex items-start justify-between gap-4">
-          <h2 id={titleId} className="editorial-heading text-lg font-semibold text-ink">
-            {title}
-          </h2>
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2
+              id="confirm-dialog-title"
+              className="editorial-heading text-lg font-semibold text-ink"
+            >
+              {title}
+            </h2>
+            <p
+              id="confirm-dialog-description"
+              className="text-sm leading-relaxed text-ink-secondary"
+            >
+              {description}
+            </p>
+          </div>
           <button
             type="button"
             onClick={onCancel}
             disabled={isSubmitting}
             aria-label="Close dialog"
-            className="rounded p-1 text-ink-muted hover:bg-surface-recessed hover:text-ink disabled:opacity-50"
+            className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-recessed hover:text-ink disabled:opacity-50 cursor-pointer"
           >
-            <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
-        <p id={descId} className="mt-2 text-sm leading-relaxed text-ink-secondary">
-          {description}
-        </p>
+        {children && <div>{children}</div>}
 
-        {children && <div className="mt-4">{children}</div>}
-
-        <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-border pt-4">
+        <div className="flex items-center justify-end gap-2.5 border-t border-border pt-4">
           <button
-            ref={cancelBtnRef}
             type="button"
             onClick={onCancel}
             disabled={isSubmitting}
-            className="rounded border border-border-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:bg-surface-recessed disabled:opacity-50"
+            className="min-h-[40px] rounded-lg border border-border-strong bg-surface px-4 py-2 text-xs font-medium text-ink hover:bg-surface-recessed disabled:opacity-50 cursor-pointer"
           >
             {cancelLabel}
           </button>
@@ -105,9 +94,12 @@ export function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             disabled={isSubmitting}
-            className="rounded bg-accent px-3.5 py-2 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-crimson-text px-4 py-2 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50 cursor-pointer"
           >
-            {isSubmitting ? 'Saving...' : confirmLabel}
+            {isSubmitting && (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} aria-hidden="true" />
+            )}
+            {confirmLabel}
           </button>
         </div>
       </div>

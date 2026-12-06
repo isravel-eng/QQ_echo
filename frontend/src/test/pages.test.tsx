@@ -100,7 +100,16 @@ describe('DashboardPage', () => {
     expect(
       screen.getByRole('link', { name: /Atlas Checkout Latency & Connection Pool Exhaustion Alert/i }),
     ).toHaveAttribute('href', `/evidence/${IDS.knowledgeAtlas}`);
-    expect(screen.getByText(/Synthetic Demo Dataset \| Adaption LLM \(Live Inference\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Synthetic Demo Dataset/i)).toBeInTheDocument();
+    expect(screen.getByText(/Adaption LLM \(Live Inference\)/i)).toBeInTheDocument();
+    // Grouped navigation sections in redesigned sidebar
+    const primaryNav = screen.getByRole('navigation', { name: /Primary navigation/i });
+    expect(within(primaryNav).getByText(/^Overview$/i)).toBeInTheDocument();
+    expect(within(primaryNav).getByText(/^Intelligence$/i)).toBeInTheDocument();
+    expect(within(primaryNav).getByText(/^Knowledge$/i)).toBeInTheDocument();
+    expect(within(primaryNav).getByText(/^Administration$/i)).toBeInTheDocument();
+    // Progressive disclosure toggle for model technical metadata
+    expect(screen.getByText(/Model diagnostics & feature snapshot/i)).toBeInTheDocument();
 
     // Clicking "Explain with Adaption" fetches and displays read-only Adaption explanation without altering prediction
     const user = userEvent.setup();
@@ -490,6 +499,8 @@ describe('SourcesPage & SettingsPage', () => {
     renderApp({ route: '/sources' });
 
     expect(await screen.findByText(/Manual Document Upload/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Manual Knowledge/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Email Channels/i })).toBeInTheDocument();
     expect(screen.getByText(/Gmail Connector \(Ag1\)/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Not Configured/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByRole('button', { name: /Connect Gmail/i })).not.toBeInTheDocument();

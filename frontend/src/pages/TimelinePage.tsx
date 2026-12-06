@@ -15,6 +15,8 @@ import { EmptyState } from '../components/EmptyState';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { CardSkeleton } from '../components/LoadingSkeleton';
 import { StatusBadge } from '../components/StatusBadge';
+import { FilterToolbar, SegmentedControl } from '../components/ui/FilterToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { api } from '../services/api';
 import { formatEventDate, formatLabel } from '../utils/format';
 
@@ -79,70 +81,43 @@ export function TimelinePage() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
-        <div>
-          <p className="text-[11px] font-medium tracking-wider text-ink-muted uppercase">
-            Institutional Chronology
-          </p>
-          <h1 className="editorial-heading mt-1 text-2xl sm:text-3xl font-semibold text-ink">
-            Timeline &amp; Decisions
-          </h1>
-          <p className="mt-1 text-sm text-ink-secondary">
-            Chronological history preserving supersessions, contradictions, and original event dates distinct from ingestion timestamps.
-          </p>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Timeline views"
-          className="inline-flex rounded border border-border bg-surface-recessed p-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'events'}
-            onClick={() => setActiveTab('events')}
-            className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium ${
-              activeTab === 'events'
-                ? 'bg-surface text-ink shadow-xs'
-                : 'text-ink-secondary hover:text-ink'
-            }`}
-          >
-            <Clock3 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-            Events Timeline
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'decisions'}
-            onClick={() => setActiveTab('decisions')}
-            className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium ${
-              activeTab === 'decisions'
-                ? 'bg-surface text-ink shadow-xs'
-                : 'text-ink-secondary hover:text-ink'
-            }`}
-          >
-            <Scale className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-            Decisions Ledger
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Institutional Chronology"
+        title="Timeline & Decisions"
+        description="Chronological history preserving supersessions, contradictions, and original event dates distinct from ingestion timestamps."
+        actions={
+          <SegmentedControl
+            label="Timeline views"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              {
+                value: 'events',
+                label: 'Events Timeline',
+                icon: <Clock3 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />,
+              },
+              {
+                value: 'decisions',
+                label: 'Decisions Ledger',
+                icon: <Scale className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />,
+              },
+            ]}
+          />
+        }
+      />
 
       {/* Filters */}
-      <section aria-label="Timeline filters" className="card-surface rounded-md p-4">
+      <FilterToolbar label="Timeline filters">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label
-              htmlFor="tl-project"
-              className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide"
-            >
+            <label htmlFor="tl-project" className="block text-xs font-medium text-ink-secondary">
               Project
             </label>
             <select
               id="tl-project"
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
-              className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+              className="echo-control-compact mt-1"
             >
               <option value="">All projects</option>
               {projectsQuery.data?.items.map((proj) => (
@@ -158,7 +133,7 @@ export function TimelinePage() {
               <div>
                 <label
                   htmlFor="tl-event-type"
-                  className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide"
+                  className="block text-xs font-medium text-ink-secondary"
                 >
                   Event type
                 </label>
@@ -166,7 +141,7 @@ export function TimelinePage() {
                   id="tl-event-type"
                   value={eventType}
                   onChange={(e) => setEventType(e.target.value)}
-                  className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+                  className="echo-control-compact mt-1"
                 >
                   <option value="">All event types</option>
                   {EVENT_TYPE_OPTIONS.map((type) => (
@@ -177,10 +152,7 @@ export function TimelinePage() {
                 </select>
               </div>
               <div>
-                <label
-                  htmlFor="tl-from"
-                  className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide"
-                >
+                <label htmlFor="tl-from" className="block text-xs font-medium text-ink-secondary">
                   From date
                 </label>
                 <input
@@ -188,14 +160,11 @@ export function TimelinePage() {
                   type="date"
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
-                  className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink tabular-nums"
+                  className="echo-control-compact mt-1 tabular-nums"
                 />
               </div>
               <div>
-                <label
-                  htmlFor="tl-to"
-                  className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide"
-                >
+                <label htmlFor="tl-to" className="block text-xs font-medium text-ink-secondary">
                   To date
                 </label>
                 <input
@@ -203,7 +172,7 @@ export function TimelinePage() {
                   type="date"
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
-                  className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink tabular-nums"
+                  className="echo-control-compact mt-1 tabular-nums"
                 />
               </div>
             </>
@@ -211,7 +180,7 @@ export function TimelinePage() {
             <div>
               <label
                 htmlFor="tl-decision-status"
-                className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide"
+                className="block text-xs font-medium text-ink-secondary"
               >
                 Decision status
               </label>
@@ -219,7 +188,7 @@ export function TimelinePage() {
                 id="tl-decision-status"
                 value={decisionStatus}
                 onChange={(e) => setDecisionStatus(e.target.value)}
-                className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+                className="echo-control-compact mt-1"
               >
                 <option value="">All statuses</option>
                 {DECISION_STATUS_OPTIONS.map((s) => (
@@ -231,7 +200,7 @@ export function TimelinePage() {
             </div>
           )}
         </div>
-      </section>
+      </FilterToolbar>
 
       {/* Tab Content */}
       {activeTab === 'events' ? (
@@ -245,35 +214,35 @@ export function TimelinePage() {
           />
         ) : (timelineQuery.data?.items.length ?? 0) === 0 ? (
           <EmptyState
-            icon={<Clock3 className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />}
+            icon={<Clock3 className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />}
             title="No timeline events found"
             description="Adjust project, event type, or date filters to view chronological organizational events."
           />
         ) : (
-          <ol className="relative space-y-4 border-l border-border-strong pl-6 ml-2">
+          <ol className="relative space-y-4 border-l-2 border-border pl-6 ml-2.5">
             {timelineQuery.data?.items.map((item) => (
               <li key={item.event_id} className="relative">
                 <span
                   aria-hidden="true"
-                  className="absolute -left-[29px] top-5 h-2.5 w-2.5 rounded-full border-2 border-accent bg-surface"
+                  className="absolute -left-[31px] top-6 h-3 w-3 rounded-full border-2 border-accent bg-surface ring-4 ring-canvas"
                 />
-                <article className="card-surface rounded-md p-5 space-y-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="space-y-1">
+                <article className="card-surface rounded-xl p-5 sm:p-6 space-y-3.5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge status={item.event_type} tone="slate" />
-                        <StatusBadge status={item.status} />
+                        <StatusBadge status={item.status} showDot />
                         {item.project && (
-                          <span className="text-xs font-medium text-ink-secondary">
+                          <span className="rounded-md border border-border bg-canvas px-2 py-0.5 text-xs font-medium text-ink-secondary">
                             {item.project}
                           </span>
                         )}
                       </div>
-                      <h2 className="editorial-heading text-base font-semibold text-ink">
+                      <h2 className="editorial-heading text-lg font-semibold text-ink">
                         {item.knowledge_id ? (
                           <Link
                             to={`/evidence/${item.knowledge_id}`}
-                            className="hover:text-accent"
+                            className="hover:text-accent transition-colors"
                           >
                             {item.title}
                           </Link>
@@ -283,13 +252,13 @@ export function TimelinePage() {
                       </h2>
                     </div>
 
-                    <div className="flex flex-col items-end gap-1 text-xs tabular-nums text-ink-muted">
-                      <span className="inline-flex items-center gap-1 font-medium text-ink">
-                        <Calendar className="h-3.5 w-3.5 text-accent" strokeWidth={1.5} aria-hidden="true" />
+                    <div className="flex flex-row sm:flex-col items-start sm:items-end gap-3 sm:gap-1 text-xs tabular-nums shrink-0">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                        <Calendar className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} aria-hidden="true" />
                         Event: {formatEventDate(item.event_date)}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[11px]">
-                        <Clock className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1.5 text-ink-muted">
+                        <Clock className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                         Recorded: {formatEventDate(item.created_at)}
                       </span>
                     </div>
@@ -297,9 +266,9 @@ export function TimelinePage() {
 
                   {/* Relationship / supersession / contradiction banner */}
                   {item.relationship && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-surface-recessed px-3.5 py-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-canvas px-4 py-2.5 text-xs">
                       <div className="flex flex-wrap items-center gap-2">
-                        <GitBranch className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} aria-hidden="true" />
+                        <GitBranch className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />
                         <StatusBadge status={item.relationship.relationship_type} />
                         {item.relationship.rationale && (
                           <span className="text-ink-secondary">
@@ -307,15 +276,15 @@ export function TimelinePage() {
                           </span>
                         )}
                         {item.relationship.requires_human_review && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ochre-text">
-                            <AlertTriangle className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
+                          <span className="inline-flex items-center gap-1 font-medium text-ochre-text">
+                            <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                             Requires human review
                           </span>
                         )}
                       </div>
                       <Link
                         to={`/evidence/${item.relationship.related_knowledge_id}`}
-                        className="font-medium text-accent hover:underline"
+                        className="font-semibold text-accent hover:underline"
                       >
                         View linked record
                       </Link>
@@ -323,19 +292,19 @@ export function TimelinePage() {
                   )}
 
                   {/* Footer links */}
-                  <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
+                  <div className="flex flex-wrap items-center gap-4 border-t border-border/80 pt-3 text-xs">
                     {item.knowledge_id && (
                       <Link
                         to={`/evidence/${item.knowledge_id}`}
-                        className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+                        className="inline-flex items-center gap-1 font-semibold text-accent hover:underline"
                       >
                         Inspect evidence
-                        <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                        <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                       </Link>
                     )}
                     {item.source_document_id && (
                       <span className="inline-flex items-center gap-1 font-mono text-[11px] text-ink-muted">
-                        <FileText className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
+                        <FileText className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                         Doc {item.source_document_id.slice(0, 8)}
                       </span>
                     )}
@@ -355,24 +324,24 @@ export function TimelinePage() {
         />
       ) : (decisionsQuery.data?.items.length ?? 0) === 0 ? (
         <EmptyState
-          icon={<Scale className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />}
+          icon={<Scale className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />}
           title="No recorded decisions found"
           description="No architectural or operational decisions match your selected project and status."
         />
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3.5">
           {decisionsQuery.data?.items.map((decision) => (
             <Link
               key={decision.decision_id}
               to={`/decisions/${decision.decision_id}`}
-              className="card-surface-interactive block rounded-md p-5 space-y-2.5"
+              className="card-surface-interactive group block rounded-xl p-5 sm:p-6 space-y-3"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1">
+                <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge status={decision.status} />
+                    <StatusBadge status={decision.status} showDot />
                     {decision.project && (
-                      <span className="text-xs font-medium text-ink-secondary">
+                      <span className="rounded-md border border-border bg-canvas px-2 py-0.5 text-xs font-medium text-ink-secondary">
                         {decision.project}
                       </span>
                     )}
@@ -380,11 +349,11 @@ export function TimelinePage() {
                       <StatusBadge status="supersedes" label="Supersedes earlier decision" />
                     )}
                   </div>
-                  <h2 className="editorial-heading text-base font-semibold text-ink">
+                  <h2 className="editorial-heading text-lg font-semibold text-ink group-hover:text-accent transition-colors">
                     {decision.title}
                   </h2>
                 </div>
-                <span className="text-xs tabular-nums text-ink-muted">
+                <span className="text-xs font-medium tabular-nums text-ink-muted shrink-0">
                   {formatEventDate(decision.decision_date)}
                 </span>
               </div>
@@ -393,11 +362,11 @@ export function TimelinePage() {
                 {decision.statement}
               </p>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-ink-muted">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 pt-3 text-xs text-ink-muted">
                 <span>Owner: {decision.owner?.name || 'Unassigned'}</span>
-                <span className="inline-flex items-center gap-1 font-medium text-accent">
+                <span className="inline-flex items-center gap-1 font-semibold text-accent">
                   Inspect decision &amp; lineage
-                  <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                 </span>
               </div>
             </Link>

@@ -2,14 +2,14 @@ import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowUpRight,
-  Loader2,
+  Filter,
   MessageSquareText,
   RotateCcw,
   Search,
   Send,
   Sparkles,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { CitationCard } from '../components/CitationCard';
 import { EmptyState } from '../components/EmptyState';
@@ -17,6 +17,9 @@ import { ErrorPanel } from '../components/ErrorPanel';
 import { EvidenceQuote } from '../components/EvidenceQuote';
 import { ScoreBar } from '../components/ScoreBar';
 import { StatusBadge } from '../components/StatusBadge';
+import { Button } from '../components/ui/Button';
+import { FilterToolbar, SegmentedControl } from '../components/ui/FilterToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { api } from '../services/api';
 import type {
   AskResponse,
@@ -84,6 +87,26 @@ export function AskMemoryPage() {
     queryFn: ({ signal }) => api.getProjects(signal),
   });
 
+  const activeFilterCount = [
+    selectedProjectId,
+    dateFrom,
+    dateTo,
+    activeMode === 'search' ? searchSourceType : '',
+    activeMode === 'search' ? searchKnowledgeType : '',
+  ].filter(Boolean).length;
+
+  const selectedProjectName = projectsQuery.data?.items.find(
+    (p) => p.id === selectedProjectId,
+  )?.name;
+
+  const clearScope = () => {
+    setSelectedProjectId('');
+    setDateFrom('');
+    setDateTo('');
+    setSearchSourceType('');
+    setSearchKnowledgeType('');
+  };
+
   const submitQuestion = async (rawQuestion: string) => {
     if (isAsking) return;
     const trimmed = rawQuestion.trim();
@@ -119,6 +142,13 @@ export function AskMemoryPage() {
   const handleAskSubmit = (event: FormEvent) => {
     event.preventDefault();
     void submitQuestion(question);
+  };
+
+  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      event.preventDefault();
+      void submitQuestion(question);
+    }
   };
 
   const handleResetConversation = () => {
@@ -165,68 +195,69 @@ export function AskMemoryPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
-        <div>
-          <p className="text-[11px] font-medium tracking-wider text-ink-muted uppercase">
-            Grounded Retrieval
-          </p>
-          <h1 className="editorial-heading mt-1 text-2xl sm:text-3xl font-semibold text-ink">
-            Ask Organizational Memory
-          </h1>
-          <p className="mt-1 text-sm text-ink-secondary">
-            Query historical incidents, technical decisions, and reports with mandatory source citations.
-          </p>
+      <PageHeader
+        eyebrow="Grounded Intelligence Research"
+        title="Ask Organizational Memory"
+        description="Query historical incidents, technical decisions, and project postmortems with mandatory evidence citations."
+        actions={
+          <SegmentedControl
+            label="Query mode"
+            value={activeMode}
+            onChange={setActiveMode}
+            options={[
+              {
+                value: 'ask',
+                label: 'Ask Memory',
+                icon: <MessageSquareText className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />,
+              },
+              {
+                value: 'search',
+                label: 'Hybrid Search',
+                icon: <Search className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />,
+              },
+            ]}
+          />
+        }
+      />
+
+      {/* Shared Retrieval Scope Toolbar */}
+      <FilterToolbar label="Retrieval scope filters">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Filter className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} aria-hidden="true" />
+              Retrieval scope
+            </span>
+            <span className="rounded-md border border-border bg-canvas px-2 py-0.5 text-xs text-ink-secondary">
+              {selectedProjectName ? selectedProjectName : 'All accessible projects'}
+              {activeFilterCount > (selectedProjectId ? 1 : 0)
+                ? ` · +${activeFilterCount - (selectedProjectId ? 1 : 0)} filter${
+                    activeFilterCount - (selectedProjectId ? 1 : 0) === 1 ? '' : 's'
+                  }`
+                : ''}
+            </span>
+          </div>
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={clearScope}
+              className="text-xs font-medium text-accent hover:underline cursor-pointer"
+            >
+              Reset scope
+            </button>
+          )}
         </div>
 
-        {/* Mode Tabs */}
-        <div
-          role="tablist"
-          aria-label="Query mode"
-          className="inline-flex rounded border border-border bg-surface-recessed p-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeMode === 'ask'}
-            onClick={() => setActiveMode('ask')}
-            className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium ${
-              activeMode === 'ask'
-                ? 'bg-surface text-ink shadow-xs'
-                : 'text-ink-secondary hover:text-ink'
-            }`}
-          >
-            <MessageSquareText className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-            Ask Memory
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeMode === 'search'}
-            onClick={() => setActiveMode('search')}
-            className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium ${
-              activeMode === 'search'
-                ? 'bg-surface text-ink shadow-xs'
-                : 'text-ink-secondary hover:text-ink'
-            }`}
-          >
-            <Search className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-            Hybrid Search
-          </button>
-        </div>
-      </div>
-
-      {/* Shared Scope Filters */}
-      <section aria-label="Retrieval scope filters" className="card-surface rounded-md p-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           <div>
-            <label htmlFor="ask-project" className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide">
+            <label htmlFor="ask-project" className="block text-xs font-medium text-ink-secondary">
               Project scope
             </label>
             <select
               id="ask-project"
               value={selectedProjectId}
               onChange={(e) => setSelectedProjectId(e.target.value)}
-              className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+              className="echo-control-compact mt-1"
             >
               <option value="">All accessible projects</option>
               {projectsQuery.data?.items.map((proj) => (
@@ -238,7 +269,7 @@ export function AskMemoryPage() {
           </div>
 
           <div>
-            <label htmlFor="ask-date-from" className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide">
+            <label htmlFor="ask-date-from" className="block text-xs font-medium text-ink-secondary">
               Event date from
             </label>
             <input
@@ -246,12 +277,12 @@ export function AskMemoryPage() {
               type="date"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
-              className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink tabular-nums"
+              className="echo-control-compact mt-1 tabular-nums"
             />
           </div>
 
           <div>
-            <label htmlFor="ask-date-to" className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide">
+            <label htmlFor="ask-date-to" className="block text-xs font-medium text-ink-secondary">
               Event date to
             </label>
             <input
@@ -259,21 +290,24 @@ export function AskMemoryPage() {
               type="date"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
-              className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink tabular-nums"
+              className="echo-control-compact mt-1 tabular-nums"
             />
           </div>
 
           {activeMode === 'search' && (
             <>
               <div>
-                <label htmlFor="search-source-type" className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide">
+                <label
+                  htmlFor="search-source-type"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
                   Source platform
                 </label>
                 <select
                   id="search-source-type"
                   value={searchSourceType}
                   onChange={(e) => setSearchSourceType(e.target.value as SourceType | '')}
-                  className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+                  className="echo-control-compact mt-1"
                 >
                   <option value="">All platforms</option>
                   {SOURCE_TYPE_OPTIONS.map((st) => (
@@ -284,14 +318,17 @@ export function AskMemoryPage() {
                 </select>
               </div>
               <div>
-                <label htmlFor="search-knowledge-type" className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide">
+                <label
+                  htmlFor="search-knowledge-type"
+                  className="block text-xs font-medium text-ink-secondary"
+                >
                   Knowledge type
                 </label>
                 <select
                   id="search-knowledge-type"
                   value={searchKnowledgeType}
                   onChange={(e) => setSearchKnowledgeType(e.target.value as KnowledgeType | '')}
-                  className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+                  className="echo-control-compact mt-1"
                 >
                   <option value="">All types</option>
                   {KNOWLEDGE_TYPE_OPTIONS.map((kt) => (
@@ -304,23 +341,23 @@ export function AskMemoryPage() {
             </>
           )}
         </div>
-      </section>
+      </FilterToolbar>
 
       {activeMode === 'ask' ? (
         <div className="space-y-6">
-          {/* Ask Memory Composer */}
-          <form onSubmit={handleAskSubmit} className="card-surface rounded-md p-5 space-y-3" noValidate>
+          {/* Question Composer */}
+          <form onSubmit={handleAskSubmit} className="card-surface rounded-xl p-5 sm:p-6 space-y-3.5" noValidate>
             <div className="flex items-center justify-between gap-2">
-              <label htmlFor="ask-question-input" className="text-xs font-semibold tracking-wider text-ink-muted uppercase">
+              <label htmlFor="ask-question-input" className="text-sm font-semibold text-ink">
                 Research Question
               </label>
               {conversationId && (
                 <button
                   type="button"
                   onClick={handleResetConversation}
-                  className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-ink"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-ink-secondary hover:bg-surface-recessed hover:text-ink cursor-pointer"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                   New thread
                 </button>
               )}
@@ -330,12 +367,13 @@ export function AskMemoryPage() {
               id="ask-question-input"
               rows={3}
               value={question}
+              onKeyDown={handleComposerKeyDown}
               onChange={(e) => {
                 setQuestion(e.target.value);
                 if (askFieldError) setAskFieldError(null);
               }}
               placeholder="e.g. What did we learn from previous database connection pool failures in Project Orion?"
-              className="block w-full rounded border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-accent"
+              className="echo-input resize-y py-3 text-[15px] leading-relaxed"
             />
 
             {askFieldError && (
@@ -346,25 +384,17 @@ export function AskMemoryPage() {
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <p className="text-xs text-ink-muted">
-                Answers are grounded strictly in records you are authorized to access.
+                Strictly grounded in records authorized for your role · Press Ctrl+Enter to submit
               </p>
-              <button
+              <Button
                 type="submit"
-                disabled={isAsking}
-                className="inline-flex items-center gap-2 rounded bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+                variant="primary"
+                size="md"
+                loading={isAsking}
+                iconLeft={<Send className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               >
-                {isAsking ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} aria-hidden="true" />
-                    Searching memory...
-                  </>
-                ) : (
-                  <>
-                    <Send className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-                    Ask Memory
-                  </>
-                )}
-              </button>
+                {isAsking ? 'Searching memory...' : 'Ask Memory'}
+              </Button>
             </div>
           </form>
 
@@ -381,21 +411,21 @@ export function AskMemoryPage() {
           {/* Conversation Thread */}
           {turns.length === 0 ? (
             <EmptyState
-              icon={<Sparkles className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />}
+              icon={<Sparkles className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />}
               title="Query the institutional archive"
               description="Ask about prior incidents, architectural trade-offs, or project postmortems. Every claim links directly to its original source passage."
               action={
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() =>
                     setQuestion(
                       'What did we learn from previous database connection pool failures?',
                     )
                   }
-                  className="rounded border border-border-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:border-accent hover:text-accent"
                 >
                   Try sample: database connection pool failures
-                </button>
+                </Button>
               }
             />
           ) : (
@@ -409,33 +439,92 @@ export function AskMemoryPage() {
                 return (
                   <article
                     key={response.message_id}
-                    className="card-surface rounded-md overflow-hidden"
+                    className="card-surface rounded-xl overflow-hidden"
                   >
-                    {/* User question header */}
-                    <div className="border-b border-border bg-surface-recessed px-5 py-3.5">
-                      <p className="text-[11px] font-medium tracking-wider text-ink-muted uppercase">
-                        Question
-                      </p>
-                      <h2 className="editorial-heading mt-0.5 text-base font-semibold text-ink">
-                        {turn.question}
-                      </h2>
+                    {/* Question Header */}
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border bg-canvas px-5 py-4 sm:px-6">
+                      <div className="space-y-1 min-w-0">
+                        <span className="text-xs font-medium text-ink-muted">Question</span>
+                        <h2 className="editorial-heading text-lg font-semibold text-ink">
+                          {turn.question}
+                        </h2>
+                      </div>
+                      <StatusBadge
+                        status={effectiveConfidence}
+                        label={`Confidence: ${formatLabel(effectiveConfidence)}`}
+                        showDot
+                      />
                     </div>
 
-                    <div className="p-5 space-y-5">
-                      {/* Confidence & Provider badges */}
-                      <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="p-5 sm:p-6 space-y-5">
+                      {/* Explicit Fallback Banner */}
+                      {response.provider.fallback_used && (
+                        <div
+                          role="status"
+                          className="flex items-start gap-2.5 rounded-xl border border-ochre-border bg-ochre-bg px-4 py-3 text-xs text-ochre-text"
+                        >
+                          <AlertTriangle
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                          <div>
+                            <p className="font-semibold">Live LLM fallback active</p>
+                            <p className="mt-0.5 text-ink-secondary">
+                              {response.provider.fallback_reason ??
+                                'Live provider was unavailable; deterministic extractive response returned.'}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Explicit Insufficient Evidence Banner */}
+                      {response.insufficient_evidence && (
+                        <div
+                          role="alert"
+                          className="flex items-start gap-2.5 rounded-xl border border-crimson-border bg-crimson-bg px-4 py-3 text-xs text-crimson-text"
+                        >
+                          <AlertTriangle
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                          <div>
+                            <p className="font-semibold">Insufficient supporting evidence</p>
+                            <p className="mt-0.5 text-ink-secondary">
+                              The retrieved records do not contain enough grounded evidence to
+                              answer this question reliably. Broaden your filters or upload the
+                              relevant source documents.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 1. Primary Answer Prose */}
+                      <div className="max-w-4xl text-[15px] leading-7 text-ink whitespace-pre-line">
+                        {response.answer}
+                      </div>
+
+                      {/* 2. Compact Provider & Telemetry Strip */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas px-4 py-2.5 text-xs">
                         <div className="flex flex-wrap items-center gap-2">
                           <StatusBadge
-                            status={effectiveConfidence}
-                            label={`Confidence: ${formatLabel(effectiveConfidence)}`}
-                          />
-                          <StatusBadge
-                            status={response.provider.mode === 'live' && !response.provider.fallback_used ? 'live' : 'mock'}
+                            status={
+                              response.provider.mode === 'live' && !response.provider.fallback_used
+                                ? 'live'
+                                : 'mock'
+                            }
                             label={`PROVIDER: ${response.provider.name.split('->')[0].toUpperCase()}`}
-                            tone={response.provider.mode === 'live' && !response.provider.fallback_used ? 'accent' : 'ochre'}
+                            tone={
+                              response.provider.mode === 'live' && !response.provider.fallback_used
+                                ? 'accent'
+                                : 'ochre'
+                            }
                           />
                           <StatusBadge
-                            status={response.provider.fallback_used ? 'warning' : response.provider.mode}
+                            status={
+                              response.provider.fallback_used ? 'warning' : response.provider.mode
+                            }
                             label={
                               response.provider.fallback_used
                                 ? 'FALLBACK (EXTRACTIVE)'
@@ -453,8 +542,12 @@ export function AskMemoryPage() {
                           />
                           {response.provider.model && (
                             <span
-                              className="rounded-sm border border-border bg-surface-recessed px-2 py-0.5 font-mono text-[11px] text-ink-secondary"
-                              title={response.provider.target_type === 'stack' ? 'Adaption Inference Stack' : 'Model ID'}
+                              className="rounded-md border border-border bg-surface px-2 py-0.5 font-mono text-[11px] text-ink-secondary"
+                              title={
+                                response.provider.target_type === 'stack'
+                                  ? 'Adaption Inference Stack'
+                                  : 'Model ID'
+                              }
                             >
                               {response.provider.model}
                             </span>
@@ -464,8 +557,10 @@ export function AskMemoryPage() {
                           {response.provider.usage && (
                             <span>
                               Tokens:{' '}
-                              {response.provider.usage.input_tokens ?? response.provider.usage.prompt_tokens ?? '—'} in ·{' '}
-                              {response.provider.usage.output_tokens ?? '—'} out ·{' '}
+                              {response.provider.usage.input_tokens ??
+                                response.provider.usage.prompt_tokens ??
+                                '—'}{' '}
+                              in · {response.provider.usage.output_tokens ?? '—'} out ·{' '}
                               {response.provider.usage.total_tokens ?? '—'} total
                             </span>
                           )}
@@ -473,57 +568,9 @@ export function AskMemoryPage() {
                         </div>
                       </div>
 
-                      {/* Explicit Fallback / API Error Status Banner */}
-                      {response.provider.fallback_used && (
-                        <div
-                          role="status"
-                          className="flex items-start gap-2.5 rounded border border-ochre-border bg-ochre-bg px-4 py-2.5 text-xs text-ochre-text"
-                        >
-                          <AlertTriangle
-                            className="mt-0.5 h-4 w-4 shrink-0"
-                            strokeWidth={1.5}
-                            aria-hidden="true"
-                          />
-                          <div>
-                            <p className="font-semibold">Live LLM fallback active</p>
-                            <p className="mt-0.5 text-ink-secondary">
-                              {response.provider.fallback_reason ??
-                                'Live provider was unavailable; deterministic extractive response returned.'}
-                            </p>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Explicit Insufficient Evidence Banner */}
-                      {response.insufficient_evidence && (
-                        <div
-                          role="alert"
-                          className="flex items-start gap-2.5 rounded border border-crimson-border bg-crimson-bg px-4 py-3 text-xs text-crimson-text"
-                        >
-                          <AlertTriangle
-                            className="mt-0.5 h-4 w-4 shrink-0"
-                            strokeWidth={1.5}
-                            aria-hidden="true"
-                          />
-                          <div>
-                            <p className="font-semibold">Insufficient supporting evidence</p>
-                            <p className="mt-0.5 text-ink-secondary">
-                              The retrieved records do not contain enough grounded evidence to
-                              answer this question reliably. Broaden your filters or upload the
-                              relevant source documents.
-                            </p>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Answer body */}
-                      <div className="prose-sm max-w-none text-sm leading-relaxed text-ink whitespace-pre-line">
-                        {response.answer}
-                      </div>
-
-                      {/* Citations */}
-                      <div className="space-y-2.5 border-t border-border pt-4">
-                        <h3 className="text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
+                      {/* 3. Supporting Citations Grid */}
+                      <div className="space-y-3 border-t border-border pt-5">
+                        <h3 className="text-xs font-semibold text-ink-secondary">
                           Supporting Citations ({response.citations.length})
                         </h3>
                         {response.citations.length === 0 ? (
@@ -531,7 +578,7 @@ export function AskMemoryPage() {
                             No source citations were attached to this response.
                           </p>
                         ) : (
-                          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
                             {response.citations.map((citation, idx) => (
                               <CitationCard
                                 key={`${citation.knowledge_id}-${idx}`}
@@ -543,10 +590,10 @@ export function AskMemoryPage() {
                         )}
                       </div>
 
-                      {/* Follow-up Suggestions */}
+                      {/* 4. Follow-up Suggestions */}
                       {response.follow_up_suggestions.length > 0 && (
-                        <div className="space-y-2 border-t border-border pt-4">
-                          <h3 className="text-[11px] font-semibold tracking-wider text-ink-muted uppercase">
+                        <div className="space-y-2.5 border-t border-border pt-4">
+                          <h3 className="text-xs font-semibold text-ink-secondary">
                             Suggested follow-ups
                           </h3>
                           <div className="flex flex-wrap gap-2">
@@ -556,7 +603,7 @@ export function AskMemoryPage() {
                                 type="button"
                                 disabled={isAsking}
                                 onClick={() => void submitQuestion(suggestion)}
-                                className="rounded-sm border border-border-strong bg-canvas px-3 py-1.5 text-left text-xs text-ink-secondary hover:border-accent hover:bg-accent-soft hover:text-accent disabled:opacity-50"
+                                className="rounded-lg border border-border-strong bg-canvas px-3.5 py-2 text-left text-xs font-medium text-ink-secondary hover:border-accent hover:bg-accent-soft hover:text-accent transition-colors disabled:opacity-50 cursor-pointer"
                               >
                                 {suggestion}
                               </button>
@@ -574,11 +621,11 @@ export function AskMemoryPage() {
       ) : (
         /* Hybrid Search Mode */
         <div className="space-y-6">
-          <form onSubmit={handleSearchSubmit} className="card-surface rounded-md p-5 space-y-3" noValidate>
-            <label htmlFor="hybrid-search-input" className="block text-xs font-semibold tracking-wider text-ink-muted uppercase">
+          <form onSubmit={handleSearchSubmit} className="card-surface rounded-xl p-5 sm:p-6 space-y-3" noValidate>
+            <label htmlFor="hybrid-search-input" className="block text-sm font-semibold text-ink">
               Hybrid Keyword + Semantic Search
             </label>
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="flex flex-col gap-2.5 sm:flex-row">
               <input
                 id="hybrid-search-input"
                 type="search"
@@ -588,25 +635,17 @@ export function AskMemoryPage() {
                   if (searchFieldError) setSearchFieldError(null);
                 }}
                 placeholder="Search terms, error codes, components, or concepts (e.g. PgBouncer pool exhaustion)"
-                className="flex-1 rounded border border-border-strong bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-accent"
+                className="echo-input flex-1"
               />
-              <button
+              <Button
                 type="submit"
-                disabled={isSearching}
-                className="inline-flex items-center justify-center gap-2 rounded bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+                variant="primary"
+                size="md"
+                loading={isSearching}
+                iconLeft={<Search className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               >
-                {isSearching ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} aria-hidden="true" />
-                    Searching...
-                  </>
-                ) : (
-                  <>
-                    <Search className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-                    Run Hybrid Search
-                  </>
-                )}
-              </button>
+                {isSearching ? 'Searching...' : 'Run Hybrid Search'}
+              </Button>
             </div>
             {searchFieldError && (
               <p role="alert" className="text-xs font-medium text-crimson-text">
@@ -621,7 +660,7 @@ export function AskMemoryPage() {
 
           {searchResults === null ? (
             <EmptyState
-              icon={<Search className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />}
+              icon={<Search className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />}
               title="Inspect ranked memory chunks directly"
               description="Hybrid search combines vector similarity, full-text keyword matching, entity overlap, and graph relationships with transparent score breakdowns."
             />
@@ -632,14 +671,14 @@ export function AskMemoryPage() {
             />
           ) : (
             <div className="space-y-4" aria-label="Hybrid search results">
-              <p className="text-xs text-ink-muted tabular-nums">
+              <p className="text-xs font-medium text-ink-muted tabular-nums">
                 Showing {searchResults.length} ranked{' '}
                 {searchResults.length === 1 ? 'record' : 'records'}
               </p>
               {searchResults.map((item) => (
-                <article key={item.knowledge_id} className="card-surface rounded-md p-5 space-y-4">
+                <article key={item.knowledge_id} className="card-surface rounded-xl p-5 sm:p-6 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
+                    <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge status={item.knowledge_type} tone="slate" />
                         {item.project && (
@@ -648,10 +687,10 @@ export function AskMemoryPage() {
                           </span>
                         )}
                       </div>
-                      <h3 className="editorial-heading text-base font-semibold text-ink">
+                      <h3 className="editorial-heading text-lg font-semibold text-ink">
                         <Link
                           to={`/evidence/${item.knowledge_id}`}
-                          className="hover:text-accent"
+                          className="hover:text-accent transition-colors"
                         >
                           {item.title}
                         </Link>
@@ -660,10 +699,10 @@ export function AskMemoryPage() {
 
                     <Link
                       to={`/evidence/${item.knowledge_id}`}
-                      className="inline-flex items-center gap-1 rounded border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:border-accent hover:text-accent"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:border-accent hover:text-accent transition-colors"
                     >
                       Inspect Evidence
-                      <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                      <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                     </Link>
                   </div>
 
@@ -676,33 +715,34 @@ export function AskMemoryPage() {
                     section={item.source.section}
                   />
 
-                  <div className="grid grid-cols-1 gap-4 border-t border-border pt-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 border-t border-border pt-4 sm:grid-cols-2">
                     <ScoreBar
                       label="Combined ranking score"
                       score={item.similarity_score}
+                      caption="Ranking indicator in [0, 1] — not a statistical probability."
                     />
-                    <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs tabular-nums">
-                      <div className="flex justify-between">
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border bg-canvas p-3.5 text-xs tabular-nums">
+                      <div className="flex justify-between gap-2">
                         <dt className="text-ink-muted">Semantic</dt>
-                        <dd className="font-medium text-ink">
+                        <dd className="font-semibold text-ink">
                           {formatScore(item.score_components.semantic_similarity)}
                         </dd>
                       </div>
-                      <div className="flex justify-between">
+                      <div className="flex justify-between gap-2">
                         <dt className="text-ink-muted">Keyword</dt>
-                        <dd className="font-medium text-ink">
+                        <dd className="font-semibold text-ink">
                           {formatScore(item.score_components.keyword_score)}
                         </dd>
                       </div>
-                      <div className="flex justify-between">
+                      <div className="flex justify-between gap-2">
                         <dt className="text-ink-muted">Entity overlap</dt>
-                        <dd className="font-medium text-ink">
+                        <dd className="font-semibold text-ink">
                           {formatScore(item.score_components.entity_overlap)}
                         </dd>
                       </div>
-                      <div className="flex justify-between">
+                      <div className="flex justify-between gap-2">
                         <dt className="text-ink-muted">Relationship</dt>
-                        <dd className="font-medium text-ink">
+                        <dd className="font-semibold text-ink">
                           {formatScore(item.score_components.relationship_score)}
                         </dd>
                       </div>

@@ -7,6 +7,9 @@ import { DiscoveryCard } from '../components/DiscoveryCard';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { CardSkeleton } from '../components/LoadingSkeleton';
+import { Button } from '../components/ui/Button';
+import { FilterToolbar } from '../components/ui/FilterToolbar';
+import { PageHeader } from '../components/ui/PageHeader';
 import { api } from '../services/api';
 import type {
   DiscoveryItem,
@@ -137,49 +140,41 @@ export function DiscoveryFeedPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
-        <div>
-          <p className="text-[11px] font-medium tracking-wider text-ink-muted uppercase">
-            Proactive Cross-Project Recall
-          </p>
-          <h1 className="editorial-heading mt-1 text-2xl sm:text-3xl font-semibold text-ink">
-            Forgotten Knowledge Feed
-          </h1>
-          <p className="mt-1 text-sm text-ink-secondary">
-            Historical lessons and incidents surfaced automatically when relevant to active work.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => void discoveriesQuery.refetch()}
-          disabled={discoveriesQuery.isFetching}
-          className="inline-flex items-center gap-1.5 rounded border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-recessed disabled:opacity-50"
-        >
-          <RefreshCw
-            className={`h-3.5 w-3.5 ${discoveriesQuery.isFetching ? 'animate-spin' : ''}`}
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-          Refresh
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Proactive Cross-Project Recall"
+        title="Forgotten Knowledge"
+        description="Historical lessons and incidents worth revisiting when relevant to active engineering work."
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void discoveriesQuery.refetch()}
+            disabled={discoveriesQuery.isFetching}
+            iconLeft={
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${discoveriesQuery.isFetching ? 'animate-spin' : ''}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            }
+          >
+            Refresh
+          </Button>
+        }
+      />
 
       {/* Filter Bar */}
-      <section aria-label="Discovery filters" className="card-surface rounded-md p-4">
+      <FilterToolbar label="Discovery filters">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <label
-              htmlFor="disc-project"
-              className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide"
-            >
+            <label htmlFor="disc-project" className="block text-xs font-medium text-ink-secondary">
               Project
             </label>
             <select
               id="disc-project"
               value={projectId}
               onChange={(e) => updateParam('project_id', e.target.value)}
-              className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+              className="echo-control-compact mt-1"
             >
               <option value="">All projects</option>
               {projectsQuery.data?.items.map((proj) => (
@@ -191,17 +186,14 @@ export function DiscoveryFeedPage() {
           </div>
 
           <div>
-            <label
-              htmlFor="disc-status"
-              className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide"
-            >
+            <label htmlFor="disc-status" className="block text-xs font-medium text-ink-secondary">
               Status
             </label>
             <select
               id="disc-status"
               value={status}
               onChange={(e) => updateParam('status', e.target.value)}
-              className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+              className="echo-control-compact mt-1"
             >
               {STATUS_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -212,17 +204,14 @@ export function DiscoveryFeedPage() {
           </div>
 
           <div>
-            <label
-              htmlFor="disc-sort"
-              className="block text-[11px] font-medium text-ink-muted uppercase tracking-wide"
-            >
+            <label htmlFor="disc-sort" className="block text-xs font-medium text-ink-secondary">
               Sort order
             </label>
             <select
               id="disc-sort"
               value={sort}
               onChange={(e) => updateParam('sort', e.target.value)}
-              className="mt-1 block w-full rounded border border-border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+              className="echo-control-compact mt-1"
             >
               {SORT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -232,7 +221,7 @@ export function DiscoveryFeedPage() {
             </select>
           </div>
         </div>
-      </section>
+      </FilterToolbar>
 
       {feedbackError !== null && (
         <ErrorPanel
@@ -253,22 +242,22 @@ export function DiscoveryFeedPage() {
         />
       ) : items.length === 0 ? (
         <EmptyState
-          icon={<Sparkles className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />}
+          icon={<Sparkles className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />}
           title="No discoveries found"
           description="No potentially overlooked historical records match your active filters. Try clearing filters or ingesting a new project document."
           action={
             projectId || status ? (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => setSearchParams({}, { replace: true })}
-                className="rounded border border-border-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:bg-surface-recessed"
               >
                 Clear filters
-              </button>
+              </Button>
             ) : (
               <Link
                 to="/documents"
-                className="rounded bg-accent px-3.5 py-2 text-xs font-medium text-white hover:bg-accent-hover"
+                className="inline-flex min-h-[38px] items-center rounded-lg bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent-hover"
               >
                 Upload a document
               </Link>
@@ -277,9 +266,20 @@ export function DiscoveryFeedPage() {
         />
       ) : (
         <div className="space-y-4">
-          <p className="text-xs text-ink-muted tabular-nums">
-            Showing {items.length} {items.length === 1 ? 'discovery' : 'discoveries'}
-          </p>
+          <div className="flex items-center justify-between text-xs text-ink-muted tabular-nums">
+            <span>
+              Showing {items.length} {items.length === 1 ? 'discovery' : 'discoveries'}
+            </span>
+            {(projectId || status) && (
+              <button
+                type="button"
+                onClick={() => setSearchParams({}, { replace: true })}
+                className="font-medium text-accent hover:underline cursor-pointer"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
           {items.map((discovery) => (
             <DiscoveryCard
               key={discovery.discovery_id}
@@ -327,7 +327,7 @@ export function DiscoveryFeedPage() {
             value={dismissNote}
             onChange={(e) => setDismissNote(e.target.value)}
             placeholder="Explain why this historical match is not relevant (optional)"
-            className="mt-1.5 block w-full rounded border border-border-strong bg-surface px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:border-accent"
+            className="echo-input mt-1.5 text-xs"
           />
         </div>
       </ConfirmDialog>

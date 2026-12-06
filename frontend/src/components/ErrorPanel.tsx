@@ -72,11 +72,11 @@ export function ErrorPanel({ error, title, onRetry, className = '' }: ErrorPanel
   return (
     <div
       role="alert"
-      className={`rounded-md border ${toneBorder} ${toneBg} p-5 ${className}`}
+      className={`rounded-xl border ${toneBorder} ${toneBg} p-5 ${className}`}
     >
-      <div className="flex items-start gap-3">
-        <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${toneText}`} strokeWidth={1.5} aria-hidden="true" />
-        <div className="min-w-0 flex-1 space-y-2">
+      <div className="flex items-start gap-3.5">
+        <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${toneText}`} strokeWidth={1.75} aria-hidden="true" />
+        <div className="min-w-0 flex-1 space-y-2.5">
           <div>
             <h3 className={`text-sm font-semibold ${toneText}`}>{heading}</h3>
             <p className="mt-1 text-sm leading-relaxed text-ink-secondary">{description}</p>
@@ -93,7 +93,7 @@ export function ErrorPanel({ error, title, onRetry, className = '' }: ErrorPanel
           )}
 
           {apiError?.requestId && (
-            <p className="font-mono text-[11px] text-ink-muted">
+            <p className="font-mono text-xs text-ink-muted">
               Request ID: {apiError.requestId}
             </p>
           )}
@@ -102,7 +102,7 @@ export function ErrorPanel({ error, title, onRetry, className = '' }: ErrorPanel
             {status === 401 ? (
               <Link
                 to="/login"
-                className="inline-flex items-center rounded bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
+                className="inline-flex min-h-[38px] items-center rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
               >
                 Sign in
               </Link>
@@ -111,9 +111,9 @@ export function ErrorPanel({ error, title, onRetry, className = '' }: ErrorPanel
                 <button
                   type="button"
                   onClick={onRetry}
-                  className="inline-flex items-center gap-1.5 rounded border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-recessed"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-recessed cursor-pointer"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                   Retry
                 </button>
               )
